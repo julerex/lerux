@@ -13,6 +13,7 @@ board-swift_sfx14_41g = []
 
 [dependencies]
 lerux-desk = { path = "../../../../crates/desk/lerux-desk" }
+lerux-rescue = { path = "../../../../crates/web/lerux-rescue" }
 lerux-sddf = { path = "../../../../crates/queue/lerux-sddf" }
 lerux-swift = { path = "../../../../crates/desk/lerux-swift" }
 sel4 = { workspace = true }

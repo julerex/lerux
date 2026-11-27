@@ -67,6 +67,7 @@ members = [
     "userspace/crates/platform/lerux-logging",
     "userspace/crates/queue/lerux-cothread",
     "userspace/crates/web/lerux-calc",
+    "userspace/crates/web/lerux-rescue",
     "userspace/crates/platform/lerux-gate",
     "userspace/crates/net/lerux-posix",
     "userspace/pds/demo/debug-handler",

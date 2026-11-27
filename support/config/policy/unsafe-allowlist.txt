@@ -108,6 +108,7 @@ userspace/pds/sddf-app/sddf-shell/src/gpu.rs
 userspace/pds/sddf-app/sddf-shell/src/main.rs
 userspace/pds/sddf-app/sddf-shell/src/net.rs
 userspace/pds/sddf-app/sddf-shell/src/net_device.rs
+userspace/pds/sddf-app/sddf-shell/src/rescue.rs
 userspace/pds/board/timer/sddf-timer-driver/src/main.rs
 userspace/pds/sddf-serial/serial-driver/src/main.rs
 userspace/pds/sddf-serial/serial-driver/src/ns16550.rs

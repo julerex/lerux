@@ -239,6 +239,107 @@ pub struct AhciMap {
 const ABAR_PADDR: SpelledAddr = SpelledAddr::new("0xfed8_0000");
 const DMA_PADDR: SpelledAddr = SpelledAddr::new("0x6400_0000");
 
+/// `PxTFD` status bit 0. The device sets it when it aborts a command.
+pub const TFD_ERR: u32 = 1;
+/// `PxTFD` status bit 3. The device still owns the data register.
+pub(crate) const TFD_DRQ: u32 = 1 << 3;
+/// `PxTFD` status bit 7. The device has not finished the command.
+pub(crate) const TFD_BSY: u32 = 1 << 7;
+/// `PxIS` bit 30. The controller sets it when `PxTFD.ERR` is set.
+#[cfg(test)]
+pub(crate) const PXIS_TFES: u32 = 1 << 30;
+
+/// One step of the AHCI 1.3.1 section 6.2.2 recovery after `PxTFD.ERR`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortStep {
+    /// Clear `PxCMD.ST` and `PxCMD.FRE`, then wait until the engine is idle.
+    Stop,
+    /// `PxSERR` is write-1-to-clear. A set bit stays until software writes it.
+    ClearSerr,
+    /// `PxIS` is write-1-to-clear. This includes `TFES`.
+    ClearIs,
+    /// The global interrupt register is write-1-to-clear, one bit per port.
+    ClearGlobalIs,
+    /// Set `PxCMD.ST` so the controller can fetch the next command.
+    Start,
+}
+
+const IDLE_RECOVERY: &[PortStep] = &[
+    PortStep::Stop,
+    PortStep::ClearSerr,
+    PortStep::ClearIs,
+    PortStep::ClearGlobalIs,
+    PortStep::Start,
+];
+
+const BUSY_RECOVERY: &[PortStep] = &[
+    PortStep::Stop,
+    PortStep::ClearSerr,
+    PortStep::ClearIs,
+    PortStep::ClearGlobalIs,
+];
+
+/// Recovery after a task-file error.
+///
+/// `PxTFD` is not write-1-to-clear. The device clears `ERR` on a later command.
+/// Software stops the port, clears `PxSERR` and `PxIS`, and starts the port
+/// again only when [`port_may_start`] is true. A set `BSY` or `DRQ` needs a
+/// COMRESET, which this sequence does not issue.
+#[must_use]
+pub const fn task_file_recovery(tfd: u32) -> &'static [PortStep] {
+    if port_may_start(tfd) {
+        IDLE_RECOVERY
+    } else {
+        BUSY_RECOVERY
+    }
+}
+
+/// AHCI 1.3.1 forbids `PxCMD.ST` while `BSY` or `DRQ` is set.
+#[must_use]
+pub const fn port_may_start(tfd: u32) -> bool {
+    tfd & (TFD_BSY | TFD_DRQ) == 0
+}
+
+/// What one sample of `PxCI` and `PxTFD` means for the command slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotPoll {
+    /// The slot bit is still set.
+    Waiting,
+    /// The slot bit cleared and `BSY` is still set.
+    Busy,
+    /// The slot bit cleared and `BSY` is clear. `DRQ` and `ERR` are separate.
+    Finished,
+}
+
+/// Classify the slot the way `poll_pxci` separates a timeout from `BSY`.
+///
+/// A PIO Setup FIS for `IDENTIFY` or `SMART READ DATA` often leaves `DRQ` set
+/// after `PxCI` clears. That is not [`SlotPoll::Busy`]. [`transfer_done`] is
+/// the copy gate: `BSY` and `ERR` must both be clear. [`port_may_start`] still
+/// refuses `PxCMD.ST` while `DRQ` is set, which applies only after the port
+/// has been stopped.
+#[must_use]
+pub const fn classify_slot(ci: u32, tfd: u32) -> SlotPoll {
+    if ci & 1 != 0 {
+        SlotPoll::Waiting
+    } else if tfd & TFD_BSY != 0 {
+        SlotPoll::Busy
+    } else {
+        SlotPoll::Finished
+    }
+}
+
+/// The device has finished the transfer, so software may copy the buffer.
+///
+/// `DRQ` left by a PIO Setup FIS does not fail this check. A set `ERR` does.
+#[must_use]
+pub const fn transfer_done(ci: u32, tfd: u32) -> bool {
+    match classify_slot(ci, tfd) {
+        SlotPoll::Finished => tfd & TFD_ERR == 0,
+        SlotPoll::Waiting | SlotPoll::Busy => false,
+    }
+}
+
 #[must_use]
 pub const fn ahci_map() -> AhciMap {
     AhciMap {
@@ -258,6 +359,112 @@ pub const fn ahci_map() -> AhciMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aborted_smart_clears_tfes_and_restarts() {
+        let mut port = FakePort {
+            cmd: 1 | (1 << 15),
+            tfd: 0x0451,
+            is: PXIS_TFES,
+            serr: 0x0400_0000,
+            global_is: 1,
+        };
+        assert_eq!(classify_slot(0, port.tfd), SlotPoll::Finished);
+        assert!(!transfer_done(0, port.tfd));
+        port.apply(task_file_recovery(port.tfd));
+        assert_eq!(port.is & PXIS_TFES, 0);
+        assert_eq!(port.serr, 0);
+        assert_eq!(port.global_is, 0);
+        assert_ne!(port.cmd & 1, 0);
+        assert_ne!(port.cmd & (1 << 15), 0);
+        assert_eq!(port.tfd & TFD_ERR, TFD_ERR);
+    }
+
+    #[test]
+    fn pio_data_in_with_drq_is_a_finished_transfer() {
+        // Status `0x58` is DRDY, DSC, and DRQ: the PIO Setup shadow after IDENTIFY.
+        let tfd = TFD_DRQ | 0x50;
+        assert_eq!(classify_slot(0, tfd), SlotPoll::Finished);
+        assert!(transfer_done(0, tfd));
+        assert!(!port_may_start(tfd));
+        assert!(!task_file_recovery(tfd).contains(&PortStep::Start));
+    }
+
+    #[test]
+    fn busy_task_file_error_does_not_restart() {
+        for tfd in [TFD_ERR | TFD_BSY, TFD_BSY, TFD_BSY | TFD_DRQ] {
+            assert_eq!(classify_slot(0, tfd), SlotPoll::Busy);
+            assert!(!transfer_done(0, tfd));
+            assert!(!port_may_start(tfd));
+            assert_recovery_without_start(tfd);
+        }
+        // ERR with DRQ and no BSY fails the transfer, and the port stays stopped.
+        let drq_err = TFD_ERR | TFD_DRQ;
+        assert_eq!(classify_slot(0, drq_err), SlotPoll::Finished);
+        assert!(!transfer_done(0, drq_err));
+        assert!(!port_may_start(drq_err));
+        assert_recovery_without_start(drq_err);
+    }
+
+    #[test]
+    fn idle_error_matches_a_finished_slot() {
+        assert_eq!(classify_slot(0, TFD_ERR), SlotPoll::Finished);
+        assert!(!transfer_done(0, TFD_ERR));
+        assert!(port_may_start(TFD_ERR));
+        assert!(task_file_recovery(TFD_ERR).contains(&PortStep::Start));
+        assert_eq!(classify_slot(1, TFD_ERR | TFD_BSY), SlotPoll::Waiting);
+        assert!(!transfer_done(1, 0));
+    }
+
+    fn assert_recovery_without_start(tfd: u32) {
+        let steps = task_file_recovery(tfd);
+        assert!(steps.contains(&PortStep::Stop));
+        assert!(steps.contains(&PortStep::ClearSerr));
+        assert!(steps.contains(&PortStep::ClearIs));
+        assert!(steps.contains(&PortStep::ClearGlobalIs));
+        assert!(!steps.contains(&PortStep::Start));
+    }
+
+    #[test]
+    fn recovery_stops_before_it_clears() {
+        let steps = task_file_recovery(TFD_ERR);
+        let stop = steps
+            .iter()
+            .position(|step| *step == PortStep::Stop)
+            .expect("stop");
+        let clear = steps
+            .iter()
+            .position(|step| *step == PortStep::ClearIs)
+            .expect("clear");
+        let start = steps
+            .iter()
+            .position(|step| *step == PortStep::Start)
+            .expect("start");
+        assert!(stop < clear);
+        assert!(clear < start);
+    }
+
+    struct FakePort {
+        cmd: u32,
+        tfd: u32,
+        is: u32,
+        serr: u32,
+        global_is: u32,
+    }
+
+    impl FakePort {
+        fn apply(&mut self, steps: &[PortStep]) {
+            for step in steps {
+                match step {
+                    PortStep::Stop => self.cmd &= !(1 | (1 << 4) | (1 << 14) | (1 << 15)),
+                    PortStep::ClearSerr => self.serr = 0,
+                    PortStep::ClearIs => self.is = 0,
+                    PortStep::ClearGlobalIs => self.global_is = 0,
+                    PortStep::Start => self.cmd |= 1 | (1 << 15),
+                }
+            }
+        }
+    }
 
     #[test]
     fn ich9_vendor_device_id() {

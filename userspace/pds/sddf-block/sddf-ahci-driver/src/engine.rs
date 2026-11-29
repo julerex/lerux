@@ -1,8 +1,9 @@
 use core::ptr;
 
 use lerux_machine::{
-    msi_data, AhciMap, AtaModel, Claimed, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES,
-    ATA_MODEL_OFFSET, MSI_ADDRESS,
+    msi_data, port_may_start, task_file_recovery, transfer_done, AhciMap, AtaModel, Claimed,
+    PortStep, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET, MSI_ADDRESS,
+    TFD_ERR,
 };
 #[cfg(not(feature = "board-x86_64_generic_fetch_native"))]
 use sel4::with_ipc_buffer_mut;
@@ -45,6 +46,29 @@ const FIS_REG_H2D: u8 = 0x27;
 const ATA_CMD_IDENTIFY: u8 = 0xec;
 const ATA_CMD_READ_DMA_EXT: u8 = 0x25;
 const ATA_CMD_WRITE_DMA_EXT: u8 = 0x35;
+const ATA_CMD_SMART: u8 = 0xb0;
+const ATA_SMART_READ: u8 = 0xd0;
+/// LBA mid `0x4F` and LBA high `0xC2`, the SMART signature.
+const SMART_LBA: u64 = 0x00c2_4f00;
+
+#[derive(Clone, Copy)]
+struct DmaCmd {
+    write: bool,
+    lba: u64,
+    sectors: u16,
+    command: u8,
+    features: u8,
+}
+
+fn ata(write: bool, lba: u64, sectors: u16, command: u8, features: u8) -> DmaCmd {
+    DmaCmd {
+        write,
+        lba,
+        sectors,
+        command,
+        features,
+    }
+}
 
 #[repr(C, packed)]
 struct HbaCmdHeader {
@@ -111,6 +135,31 @@ impl Engine {
         self.model.as_str()
     }
 
+    /// Read one SMART data page.
+    ///
+    /// A task-file error stops the port, clears `PxSERR` and `PxIS`, and starts
+    /// the port again when the device is idle. The identify data is left as it was.
+    pub(crate) fn read_smart(&mut self, out: &mut [u8]) -> Result<(), ()> {
+        if out.len() < 512 {
+            return Err(());
+        }
+        run_dma(
+            self.abar,
+            self.dma_vaddr,
+            self.dma_paddr,
+            ata(false, SMART_LBA, 1, ATA_CMD_SMART, ATA_SMART_READ),
+        )?;
+        // SAFETY: the bounce buffer is inside the mapped DMA window, and `out` holds 512 bytes.
+        unsafe {
+            ptr::copy_nonoverlapping(
+                (self.dma_vaddr + BOUNCE_OFF as usize) as *const u8,
+                out.as_mut_ptr(),
+                512,
+            );
+        }
+        Ok(())
+    }
+
     pub fn ack(&self) {
         let port_is = read_u32(self.abar, PX_IS);
         write_u32(self.abar, PX_IS, port_is);
@@ -159,10 +208,7 @@ impl Engine {
                 self.abar,
                 self.dma_vaddr,
                 self.dma_paddr,
-                false,
-                lba,
-                sectors,
-                ATA_CMD_READ_DMA_EXT,
+                ata(false, lba, sectors, ATA_CMD_READ_DMA_EXT, 0),
             )?;
             // SAFETY: bounce lies inside the mapped DMA window and `chunk` fits.
             unsafe {
@@ -185,10 +231,7 @@ impl Engine {
                 self.abar,
                 self.dma_vaddr,
                 self.dma_paddr,
-                true,
-                lba,
-                sectors,
-                ATA_CMD_WRITE_DMA_EXT,
+                ata(true, lba, sectors, ATA_CMD_WRITE_DMA_EXT, 0),
             )?;
         }
         Ok(sectors)
@@ -441,7 +484,14 @@ fn identify_device(
     dma_vaddr: usize,
     dma_phys: u64,
 ) -> Result<(u64, AtaModel), OpenError> {
-    if run_dma(abar, dma_vaddr, dma_phys, false, 0, 1, ATA_CMD_IDENTIFY).is_err() {
+    if run_dma(
+        abar,
+        dma_vaddr,
+        dma_phys,
+        ata(false, 0, 1, ATA_CMD_IDENTIFY, 0),
+    )
+    .is_err()
+    {
         return Err(OpenError);
     }
     let words = dma_vaddr + BOUNCE_OFF as usize;
@@ -472,43 +522,50 @@ fn identify_device(
     Ok((sectors, model))
 }
 
-fn run_dma(
-    abar: usize,
-    dma_vaddr: usize,
-    dma_phys: u64,
-    write: bool,
-    lba: u64,
-    sectors: u16,
-    command: u8,
-) -> Result<(), ()> {
-    if read_u32(abar, PX_CMD) & (1 << 15) == 0 && !start_port(abar) {
+fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<(), ()> {
+    // A stopped port with BSY or DRQ set needs a COMRESET. Starting it hangs the next read.
+    if read_u32(abar, PX_CMD) & (1 << 15) == 0
+        && (!port_may_start(read_u32(abar, PX_TFD)) || !start_port(abar))
+    {
         return Err(());
     }
-    let byte_count = usize::from(sectors) * 512;
-    build_command(
-        dma_vaddr, dma_phys, write, lba, sectors, command, byte_count,
-    );
+    let byte_count = usize::from(cmd.sectors) * 512;
+    build_command(dma_vaddr, dma_phys, cmd, byte_count);
     write_u32(abar, PX_CI, 1);
     if !poll_pxci(abar) {
-        stop_port(abar);
+        recover_unfinished(abar);
         return Err(());
     }
     let tfd = read_u32(abar, PX_TFD);
-    if tfd & 0x1 != 0 {
+    if tfd & TFD_ERR != 0 {
+        recover_task_file(abar, tfd);
         return Err(());
     }
     Ok(())
 }
 
-fn build_command(
-    dma_vaddr: usize,
-    dma_phys: u64,
-    write: bool,
-    lba: u64,
-    sectors: u16,
-    command: u8,
-    byte_count: usize,
-) {
+fn recover_unfinished(abar: usize) {
+    // A timeout, `BSY` still set, or `ERR` all stop the port and clear
+    // `PxSERR`, `PxIS`, and the global `IS`. `Start` runs only when `BSY`
+    // and `DRQ` are clear. A stuck `BSY` or `DRQ` needs a COMRESET.
+    recover_task_file(abar, read_u32(abar, PX_TFD));
+}
+
+fn recover_task_file(abar: usize, tfd: u32) {
+    for step in task_file_recovery(tfd) {
+        match step {
+            PortStep::Stop => stop_port(abar),
+            PortStep::ClearSerr => write_u32(abar, PX_SERR, read_u32(abar, PX_SERR)),
+            PortStep::ClearIs => write_u32(abar, PX_IS, read_u32(abar, PX_IS)),
+            PortStep::ClearGlobalIs => write_u32(abar, IS, read_u32(abar, IS)),
+            PortStep::Start => {
+                let _ = start_port(abar);
+            }
+        }
+    }
+}
+
+fn build_command(dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd, byte_count: usize) {
     let hdr_addr = dma_vaddr + CMD_LIST_OFF as usize;
     let tbl_addr = dma_vaddr + CMD_TBL_OFF as usize;
     let bounce_paddr = dma_phys + u64::from(BOUNCE_OFF);
@@ -520,7 +577,7 @@ fn build_command(
         ptr::write_bytes(hdr_addr as *mut u8, 0, 32);
         let hdr = hdr_addr as *mut HbaCmdHeader;
         let cfl = 5u32;
-        let w = u32::from(write);
+        let w = u32::from(cmd.write);
         let prdtl = 1u32;
         (*hdr).flags = cfl | (w << 6) | (prdtl << 16);
         (*hdr).ctba = u32::try_from(table_phys).expect("table paddr");
@@ -535,16 +592,17 @@ fn build_command(
         fis.write_volatile(FIS_REG_H2D);
         // Bit 7 tells the device this frame is a command, not a control update.
         fis.add(1).write_volatile(0x80);
-        fis.add(2).write_volatile(command);
-        fis.add(4).write_volatile((lba & 0xff) as u8);
-        fis.add(5).write_volatile(((lba >> 8) & 0xff) as u8);
-        fis.add(6).write_volatile(((lba >> 16) & 0xff) as u8);
+        fis.add(2).write_volatile(cmd.command);
+        fis.add(3).write_volatile(cmd.features);
+        fis.add(4).write_volatile((cmd.lba & 0xff) as u8);
+        fis.add(5).write_volatile(((cmd.lba >> 8) & 0xff) as u8);
+        fis.add(6).write_volatile(((cmd.lba >> 16) & 0xff) as u8);
         fis.add(7).write_volatile(0x40);
-        fis.add(8).write_volatile(((lba >> 24) & 0xff) as u8);
-        fis.add(9).write_volatile(((lba >> 32) & 0xff) as u8);
-        fis.add(10).write_volatile(((lba >> 40) & 0xff) as u8);
-        fis.add(12).write_volatile((sectors & 0xff) as u8);
-        fis.add(13).write_volatile((sectors >> 8) as u8);
+        fis.add(8).write_volatile(((cmd.lba >> 24) & 0xff) as u8);
+        fis.add(9).write_volatile(((cmd.lba >> 32) & 0xff) as u8);
+        fis.add(10).write_volatile(((cmd.lba >> 40) & 0xff) as u8);
+        fis.add(12).write_volatile((cmd.sectors & 0xff) as u8);
+        fis.add(13).write_volatile((cmd.sectors >> 8) as u8);
 
         let prdt = (tbl_addr + 0x80) as *mut HbaPrdtEntry;
         (*prdt).dba = u32::try_from(bounce_paddr).expect("bounce paddr");
@@ -556,10 +614,14 @@ fn build_command(
 
 fn poll_pxci(abar: usize) -> bool {
     for _ in 0..PXCI_POLL {
-        if read_u32(abar, PX_CI) & 1 == 0 {
-            return read_u32(abar, PX_TFD) & 0x80 == 0;
+        let ci = read_u32(abar, PX_CI);
+        if ci & 1 != 0 {
+            core::hint::spin_loop();
+            continue;
         }
-        core::hint::spin_loop();
+        // PIO data-in leaves DRQ set in the PIO Setup shadow. That transfer
+        // is done when BSY and ERR are clear. BSY still set is not a timeout.
+        return transfer_done(ci, read_u32(abar, PX_TFD));
     }
     false
 }

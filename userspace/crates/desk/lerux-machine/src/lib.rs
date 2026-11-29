@@ -27,9 +27,10 @@ use table::{
 };
 
 pub use ahci::{
-    ahci_map, format_identity, msi_data, AhciMap, AtaModel, Claimed, PciAddress, RejectedId,
+    ahci_map, classify_slot, format_identity, msi_data, port_may_start, task_file_recovery,
+    transfer_done, AhciMap, AtaModel, Claimed, PciAddress, PortStep, RejectedId, SlotPoll,
     Unclaimed, AHCI_CLASS, AHCI_IOAPIC_VECTOR, AHCI_PORT, ATA_MODEL_BYTES, ATA_MODEL_OFFSET,
-    IDENTITY_CAP, MSI_ADDRESS, QEMU_ICH9_AHCI, READY_LINE, Z97_AHCI,
+    IDENTITY_CAP, MSI_ADDRESS, QEMU_ICH9_AHCI, READY_LINE, TFD_ERR, Z97_AHCI,
 };
 
 pub use table::{

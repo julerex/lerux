@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
@@ -156,10 +159,7 @@ pub fn format_system_var(value: &TomlValue) -> String {
     }
 }
 
-/// True when `crate_name` declares a `board-<board>` cargo feature, meaning
-/// builds and lints must pass `--features board-<board>` for it.
-
-fn pd_crate_dir(root: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn pd_crate_dir(root: &Path, name: &str) -> Option<PathBuf> {
     fn walk(dir: &Path, name: &str) -> Option<PathBuf> {
         let direct = dir.join(name);
         if direct.join("Cargo.toml").is_file() {
@@ -168,10 +168,10 @@ fn pd_crate_dir(root: &Path, name: &str) -> Option<PathBuf> {
         let entries = std::fs::read_dir(dir).ok()?;
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
-                if let Some(found) = walk(&path, name) {
-                    return Some(found);
-                }
+            if path.is_dir()
+                && let Some(found) = walk(&path, name)
+            {
+                return Some(found);
             }
         }
         None
@@ -179,6 +179,8 @@ fn pd_crate_dir(root: &Path, name: &str) -> Option<PathBuf> {
     walk(&root.join("userspace/pds"), name)
 }
 
+/// True when `crate_name` declares a `board-<board>` cargo feature, meaning
+/// builds and lints must pass `--features board-<board>` for it.
 pub fn crate_has_board_feature(root: &Path, crate_name: &str, board: &str) -> bool {
     let Some(dir) = pd_crate_dir(root, crate_name) else {
         return false;

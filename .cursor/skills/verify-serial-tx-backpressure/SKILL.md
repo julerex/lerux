@@ -41,7 +41,7 @@ The shell's callers pass at most `LOG_CAP` (2048) bytes, which is under `SERIAL_
 From the repository root:
 
 ```bash
-support/verify/serial-tx-backpressure/check.sh
+support/payload/verify/device/serial-tx-backpressure/check.sh
 ```
 
 Java 11 or newer is required. The first run downloads TLC 1.7.4 (`tla2tools.jar`, sha256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc`. Later runs reuse that jar.
@@ -66,7 +66,7 @@ Read every TLC result with `/statechart`. It shows each invariant violation as i
 | `serial_enqueue`, `serial_dequeue`, request, cancel, require | `lerux-sddf` `serial_queue.rs` |
 | sticky wait | `lerux-cothread` `microkit_cothread_wait_on_channel`, `block_running` |
 
-Line numbers are the comment at the top of `support/verify/serial-tx-backpressure/SerialTx.tla`. One TLA action is one branch in that source. The Rust twin is `support/verify/serial-tx-backpressure/replay`. It calls the real queue functions. The TLA module does not execute Rust. The two have to change together when a branch changes.
+Line numbers are the comment at the top of `support/payload/verify/device/serial-tx-backpressure/SerialTx.tla`. One TLA action is one branch in that source. The Rust twin is `support/payload/verify/device/serial-tx-backpressure/replay`. It calls the real queue functions. The TLA module does not execute Rust. The two have to change together when a branch changes.
 
 Sync commit: `6d6ddcaff235fdaa537d0a35c508f4c2973057d6`
 
@@ -86,7 +86,7 @@ Move that hash forward only after you have re-read the covered functions at the 
 - Priorities are `serial_driver` 4, `serial_virt_tx` 3, and the client 1. Notifying a higher-priority domain runs it before the caller continues, so client steps stay disabled while `virtRun` is not `"none"`.
 - Model capacity is 2. `SERIAL_REGION_SIZE` is `0x1000`. The backpressure path is the first `serial_enqueue` that returns -1 while the driver ring is still empty. That control state is the same at every capacity when the emit is one byte longer than the ring.
 - `drain_tx` writes every dequeued byte before it returns, because the UART write spins. `DriverIrq` is enabled when the driver ring holds a byte outside that synchronous drain. These two configs never reach that state: the ring is filled only inside `VirtDrain`, and the drain empties it before the client runs again.
-- Both `producer_signalled` words start at 0. Microkit zeroes shared pages. The host test in `userspace/crates/lerux-sddf/tests/serial_queue.rs` initialises that word to 1. This check follows the image.
+- Both `producer_signalled` words start at 0. Microkit zeroes shared pages. The host test in `userspace/crates/queue/lerux-sddf/tests/queue/serial_queue.rs` initialises that word to 1. This check follows the image.
 - Left out: the receive path, a second client, `serial_enqueue_local`, the begin string in `serial_virt_tx` init, timer preemption, and a second `emit` after the first returns.
 
 ## Tools

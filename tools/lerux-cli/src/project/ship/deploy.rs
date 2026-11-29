@@ -186,7 +186,9 @@ fn print_post_deploy_instructions(board: &str, dest_loader: &Path) {
     println!("  5. Manual REPL checklist: ls, cat /boot.log, ip, fetch, edit /test.txt");
     println!();
     println!("Image on media: {}", dest_loader.display());
-    println!("Full procedure: docs/hardware/boards/boards.md#rpi4-workstation-install-path-phase-52");
+    println!(
+        "Full procedure: docs/hardware/boards/boards.md#rpi4-workstation-install-path-phase-52"
+    );
 }
 
 fn has_parent_dir(path: &Path) -> bool {

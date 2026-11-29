@@ -119,7 +119,7 @@ The first bitmap has to paint the tags in [`support/payload/fixtures/browser/htm
 
 - Create `lerux-ladybird/crates/` with `lerux-ladybird-url`, `lerux-ladybird-gfx`, `lerux-ladybird-html`, `lerux-ladybird-web`, `lerux-ladybird-http`, `lerux-ladybird-js`, and `lerux-ladybird-image`.
 - Add those paths to the workspace `members` list in the root `Cargo.toml`.
-- Add the same crate names to the `just check` clippy line and the `just check` test line, and to `SHARED_CRATES` in `tools/lerux-cli/src/build/compile/clippy.rs`.
+- Add the same crate names to the `just check` clippy line and the `just check` test line, and to `SHARED_CRATES` in `tools/lerux-cli/src/make/compile/clippy.rs`.
 - Each crate's crate-level comment names the Ladybird library it stands in for.
 - `Page` lives in `lerux-ladybird-web` and owns one `Document`. `Document` lives in `lerux-ladybird-html`. The document has a root and no elements yet.
 - Add a row for this file to the index table in `docs/README.md`.

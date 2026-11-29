@@ -50,7 +50,9 @@ pub(crate) fn scaffold_diff(
     let smoke_key = format!("[boards.{board}]");
     let mut missing = Vec::new();
     if !files.shell.lines().any(|line| line.trim() == alias) {
-        missing.push(format!("userspace/pds/sddf-app/sddf-shell/Cargo.toml\n+{alias}"));
+        missing.push(format!(
+            "userspace/pds/sddf-app/sddf-shell/Cargo.toml\n+{alias}"
+        ));
     }
     if !writer_aliases(files.writer, board, &feature) {
         missing.push(format!(
@@ -61,7 +63,9 @@ pub(crate) fn scaffold_diff(
         missing.push(format!("justfile\n+{recipe}"));
     }
     if !files.smoke.contains(&smoke_key) {
-        missing.push(format!("support/config/boards/smoke-expects.toml\n+{smoke_key}"));
+        missing.push(format!(
+            "support/config/boards/smoke-expects.toml\n+{smoke_key}"
+        ));
     }
     if missing.is_empty() {
         return Ok(format!(

@@ -1,7 +1,8 @@
 use lerux_ladybird_html::Document;
 use lerux_ladybird_web::{LayoutBox, StyleSheet, StyledDocument};
 
-const FIXTURE: &str = include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html");
+const FIXTURE: &str =
+    include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html");
 
 fn names<'s, 'd>(boxes: &'s [LayoutBox<'s, 'd>], found: &mut Vec<&'d str>) {
     for layout_box in boxes {

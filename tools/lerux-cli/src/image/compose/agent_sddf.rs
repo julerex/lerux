@@ -89,10 +89,12 @@ mod tests {
     }
 
     fn assert_agent_manifests(root: &std::path::Path) {
-        let grok = std::fs::read_to_string(root.join("userspace/pds/sddf-app/sddf-grok/Cargo.toml"))
-            .expect("grok manifest");
-        let agent = std::fs::read_to_string(root.join("userspace/pds/sddf-app/sddf-agent/Cargo.toml"))
-            .expect("agent manifest");
+        let grok =
+            std::fs::read_to_string(root.join("userspace/pds/sddf-app/sddf-grok/Cargo.toml"))
+                .expect("grok manifest");
+        let agent =
+            std::fs::read_to_string(root.join("userspace/pds/sddf-app/sddf-agent/Cargo.toml"))
+                .expect("agent manifest");
         for manifest in [&grok, &agent] {
             assert!(
                 !manifest.contains("lerux-interface-types"),

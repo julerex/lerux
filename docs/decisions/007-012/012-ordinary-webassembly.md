@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for `wasmi` in the LionsOS runtime and for WebAssembly a page runs. The postcard `program-runtime` protection domain is not in the tree. Milestone 17 stays in [`plan-lionsos.md`](../../plans/core/plan-lionsos.md) and is the postcard guest-model removal. The live runtime protection domain is `program` (`sddf-program.elf`) on `qemu_virt_aarch64_program_sddf`. The browser path is [`../../lerux-ladybird/PLAN.md`](../../lerux-ladybird/PLAN.md) milestone 18. The engine is a Rust library, not a port of Ladybird, Chromium, or WebKit C++.
+Accepted for `wasmi` in the LionsOS runtime and for WebAssembly a page runs. The postcard `program-runtime` protection domain is not in the tree. Milestone 17 stays in [`plan-lionsos.md`](../../plans/core/plan-lionsos.md) and is the postcard guest-model removal. The live runtime protection domain is `program` (`sddf-program.elf`) on `qemu_virt_aarch64_program_sddf`. The browser path is [`../../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md) milestone 18. The engine is a Rust library, not a port of Ladybird, Chromium, or WebKit C++.
 
 ## Date
 

@@ -1,6 +1,6 @@
 # CI and local smoke tests
 
-GitHub Actions workflow: [`.github/workflows/rust.yml`](../.github/workflows/rust.yml). It runs on every push to `main` and on every pull request to `main`.
+GitHub Actions workflow: [`.github/workflows/rust.yml`](../../../.github/workflows/rust.yml). It runs on every push to `main` and on every pull request to `main`.
 
 ## Pipeline
 
@@ -92,7 +92,7 @@ Locks prevent two local jobs from racing the same board (`{board}.lock` with PID
 
 ### Self-hosted CI workflow
 
-Workflow: [`.github/workflows/hw-serial.yml`](../.github/workflows/hw-serial.yml) (`workflow_dispatch` only).
+Workflow: [`.github/workflows/hw-serial.yml`](../../../.github/workflows/hw-serial.yml) (`workflow_dispatch` only).
 
 1. Runner labels: `self-hosted`, `lerux-hw`
 2. Repo variable `LERUX_HW_ENABLED=true` (job is skipped otherwise — no infinite queue on github-hosted)

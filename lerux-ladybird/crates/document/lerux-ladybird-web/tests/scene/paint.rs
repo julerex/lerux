@@ -2,7 +2,8 @@ use lerux_ladybird_gfx::{Bitmap, Color as GfxColor, FRAME_BYTES, FRAME_HEIGHT, F
 use lerux_ladybird_html::Document;
 use lerux_ladybird_web::{Hit, Paintable, PaintableTree, StyleSheet, StyledDocument};
 
-const FIXTURE: &str = include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html");
+const FIXTURE: &str =
+    include_str!("../../../../../../support/payload/fixtures/browser/html/fixture.html");
 const L_FIRST_ROW: u8 = 0x30;
 
 fn with_paint(html: &str, author: &str, check: impl FnOnce(&Bitmap<'_>, &PaintableTree<'_, '_>)) {

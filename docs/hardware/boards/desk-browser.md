@@ -1,6 +1,6 @@
 # Desk browser
 
-Written 2026-10-22. Updated 2026-11-10. This is the spec for showing one public page on the Gigabyte Z97-D3H monitor. That desk page stays secondary. The metal target being driven is the Acer Swift X SFX14-41G (`swift_sfx14_41g`). The RPi4 workstation lab stays secondary as well. The decisions are recorded under [`.scratch/desk-browser/`](../.scratch/desk-browser/map.md). Building the browser is later work.
+Written 2026-10-22. Updated 2026-11-10. This is the spec for showing one public page on the Gigabyte Z97-D3H monitor. That desk page stays secondary. The metal target being driven is the Acer Swift X SFX14-41G (`swift_sfx14_41g`). The RPi4 workstation lab stays secondary as well. The decisions are recorded under [`.scratch/desk-browser/`](../../../.scratch/desk-browser/map.md). Building the browser is later work.
 
 The desk this spec describes is the Gigabyte Z97-D3H (`pc_z97_d3h_i217`). The monitor cable is on the motherboard HDMI port. The product on this page is a metal boot of the image below. Terms live in [`context.md`](../../guide/overview/context.md). Scanout is [ADR-013](../../decisions/013-014/013-desk-intel-scanout.md), which amends [ADR-009](../../decisions/007-012/009-interactive-surface.md) for this board. QEMU images still present through `display-server`. The browser is modelled on Ladybird's engine shape and process isolation and rewritten in Rust. It is not a port of the Ladybird, Chromium, or WebKit C++ sources.
 
@@ -18,7 +18,7 @@ The reference browsers are Firefox 158.0.1, first offered on the Release channel
 
 A certificate is accepted when both of those builds would accept it, using the trust anchors each ships and no added certificates. `tls-proxy` on the desk image holds those anchors.
 
-`lerux-html` and `lerux-web` grow until `web-content` can show this page, including the scripts and WebAssembly that page runs. JavaScript and WebAssembly are approved. The engine is the Rust rewrite in [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md), modelled on Ladybird, not a port of the Ladybird, Chromium, or WebKit C++ sources. Servo, `wasmtime`, and the WebAssembly Micro Runtime stay out. Milestone 17 of that plan is Forms and stays.
+`lerux-html` and `lerux-web` grow until `web-content` can show this page, including the scripts and WebAssembly that page runs. JavaScript and WebAssembly are approved. The engine is the Rust rewrite in [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md), modelled on Ladybird, not a port of the Ladybird, Chromium, or WebKit C++ sources. Servo, `wasmtime`, and the WebAssembly Micro Runtime stay out. Milestone 17 of that plan is Forms and stays.
 
 ## What the page shows
 
@@ -109,7 +109,7 @@ Limine 12.9.0, on the legacy entry on 2026-10-22, published this mode. The heigh
 | Green | 8 bits at shift 8 |
 | Blue | 8 bits at shift 0 |
 
-The Multiboot 2 framebuffer tag is type 8, size 40, framebuffer type 1. Its bytes are `08 00 00 00 28 00 00 00 00 00 00 d0 00 00 00 00 00 10 00 00 00 04 00 00 00 03 00 00 20 01 00 00 10 08 08 08 00 08 00 00`. The address matches this machine's Intel graphics prefetchable region. It is used because the tag names it. The probe and the tag are recorded in [Read this card's VESA mode-info block](../.scratch/desk-browser/issues/09-mode-info.md).
+The Multiboot 2 framebuffer tag is type 8, size 40, framebuffer type 1. Its bytes are `08 00 00 00 28 00 00 00 00 00 00 d0 00 00 00 00 00 10 00 00 00 04 00 00 00 03 00 00 20 01 00 00 10 08 08 08 00 08 00 00`. The address matches this machine's Intel graphics prefetchable region. It is used because the tag names it. The probe and the tag are recorded in [Read this card's VESA mode-info block](../../../.scratch/desk-browser/issues/09-mode-info.md).
 
 ## Fetch
 
@@ -180,16 +180,16 @@ This image is the demonstration. The metal boot remains the product: a public na
 
 | Decision | Record |
 |----------|--------|
-| What counts as seeing a page | [03-page-class.md](../.scratch/desk-browser/issues/03-page-class.md) |
-| What chrome is on the screen | [04-chrome.md](../.scratch/desk-browser/issues/04-chrome.md) |
-| Scanout path | [05-scanout-path.md](../.scratch/desk-browser/issues/05-scanout-path.md), [ADR-013](../../decisions/013-014/013-desk-intel-scanout.md) |
-| Intel graphics | [12-intel-scanout.md](../.scratch/desk-browser/issues/12-intel-scanout.md) |
-| Mode-info block | [09-mode-info.md](../.scratch/desk-browser/issues/09-mode-info.md) |
-| Ethernet driver in the spec | [06-ethernet-in-spec.md](../.scratch/desk-browser/issues/06-ethernet-in-spec.md) |
-| Onboard Ethernet identity | [10-onboard-ethernet-id.md](../.scratch/desk-browser/issues/10-onboard-ethernet-id.md) |
-| Following a link | [07-follow-link.md](../.scratch/desk-browser/issues/07-follow-link.md) |
-| Keyboard path | [08-keyboard-path.md](../.scratch/desk-browser/issues/08-keyboard-path.md) |
-| Submitting a form | [11-submit-form.md](../.scratch/desk-browser/issues/11-submit-form.md) |
-| Image membership | [13-desk-image.md](../.scratch/desk-browser/issues/13-desk-image.md) |
-| QEMU demonstration | [14-qemu-demonstration.md](../.scratch/desk-browser/issues/14-qemu-demonstration.md) |
-| Earlier research | [01-rx560-scanout.md](../.scratch/desk-browser/issues/01-rx560-scanout.md), [02-desk-ethernet.md](../.scratch/desk-browser/issues/02-desk-ethernet.md) |
+| What counts as seeing a page | [03-page-class.md](../../../.scratch/desk-browser/issues/03-page-class.md) |
+| What chrome is on the screen | [04-chrome.md](../../../.scratch/desk-browser/issues/04-chrome.md) |
+| Scanout path | [05-scanout-path.md](../../../.scratch/desk-browser/issues/05-scanout-path.md), [ADR-013](../../decisions/013-014/013-desk-intel-scanout.md) |
+| Intel graphics | [12-intel-scanout.md](../../../.scratch/desk-browser/issues/12-intel-scanout.md) |
+| Mode-info block | [09-mode-info.md](../../../.scratch/desk-browser/issues/09-mode-info.md) |
+| Ethernet driver in the spec | [06-ethernet-in-spec.md](../../../.scratch/desk-browser/issues/06-ethernet-in-spec.md) |
+| Onboard Ethernet identity | [10-onboard-ethernet-id.md](../../../.scratch/desk-browser/issues/10-onboard-ethernet-id.md) |
+| Following a link | [07-follow-link.md](../../../.scratch/desk-browser/issues/07-follow-link.md) |
+| Keyboard path | [08-keyboard-path.md](../../../.scratch/desk-browser/issues/08-keyboard-path.md) |
+| Submitting a form | [11-submit-form.md](../../../.scratch/desk-browser/issues/11-submit-form.md) |
+| Image membership | [13-desk-image.md](../../../.scratch/desk-browser/issues/13-desk-image.md) |
+| QEMU demonstration | [14-qemu-demonstration.md](../../../.scratch/desk-browser/issues/14-qemu-demonstration.md) |
+| Earlier research | [01-rx560-scanout.md](../../../.scratch/desk-browser/issues/01-rx560-scanout.md), [02-desk-ethernet.md](../../../.scratch/desk-browser/issues/02-desk-ethernet.md) |

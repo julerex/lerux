@@ -26,7 +26,7 @@ App channel ends (shell↔fs/net/apps, log, config) are **shared** across workst
 
 ## x86 device map
 
-q35 and the Z97 desk share a kernel and do not share a chipset. Names that both machines use are defined in [GLOSSARY.md](../GLOSSARY.md), along with the driver words and the Swift X devices. A row is one device and the protection domain that programs it. "In the tree" means that protection domain crate exists today.
+q35 and the Z97 desk share a kernel and do not share a chipset. Names that both machines use are defined in [GLOSSARY.md](../../../GLOSSARY.md), along with the driver words and the Swift X devices. A row is one device and the protection domain that programs it. "In the tree" means that protection domain crate exists today.
 
 ### q35 devices
 
@@ -81,7 +81,7 @@ The Acer Swift X SFX14-41G (Ryzen 5 5500U, Orion_CA). The panel belongs to the R
 
 ### Inspiron N5010
 
-The Dell Inspiron N5010 (Core i5-460M, HM57, BIOS A15). Probed 2026-11-14. The full record is [support/arch-probe/scripts/machines/inspiron-n5010.md](../support/arch-probe/scripts/machines/inspiron-n5010.md). The console on that boot was the VGA text page. The log has no EFI framebuffer. The image is `just make-lerux-iso-inspiron`. It paints that page and does not map the disk.
+The Dell Inspiron N5010 (Core i5-460M, HM57, BIOS A15). Probed 2026-11-14. The full record is [support/arch-probe/machines/inspiron-n5010.md](../../../support/arch-probe/machines/inspiron-n5010.md). The console on that boot was the VGA text page. The log has no EFI framebuffer. The image is `just make-lerux-iso-inspiron`. It paints that page and does not map the disk.
 
 | Category | Device | lerux driver | In the tree |
 |----------|--------|--------------|-------------|

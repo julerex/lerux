@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-27
 
-The Microsoft transceiver on the Gigabyte Z97-D3H types after [PR 249](https://github.com/julerex/lerux/pull/249). Two faults were in the way, in two layers. This is why the first boots did not name them, and what a later review by Claude Opus 5.5 High would have done with the same screen lines. The working rules are in [.cursor/skills/metal-boot-one-change/SKILL.md](../.cursor/skills/metal-boot-one-change/SKILL.md).
+The Microsoft transceiver on the Gigabyte Z97-D3H types after [PR 249](https://github.com/julerex/lerux/pull/249). Two faults were in the way, in two layers. This is why the first boots did not name them, and what a later review by Claude Opus 5.5 High would have done with the same screen lines. The working rules are in [.cursor/skills/metal-boot-one-change/SKILL.md](../../../.cursor/skills/metal-boot-one-change/SKILL.md).
 
 The desk picture is the firmware linear framebuffer. The on-screen menu is the Video Graphics Array (VGA) text page, and the user was reading the `usb:` line painted there. Kernel output stays on COM1.
 

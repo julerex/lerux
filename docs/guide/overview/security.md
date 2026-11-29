@@ -60,7 +60,7 @@ Channel numbers come from profile `[[channel]]` manifests; PPC callees outrank c
 
 ### Interactive trust map (phases 72–80)
 
-Those boards are a phase record. Milestone 17 stays and did not remove `display-server`, `request-server`, `browser-ui`, `web-content`, or the postcard servers the browser specs still name. The live browser image is `qemu_virt_aarch64_browser_sddf`: the shell owns smoltcp and `lerux-tls`, and paints through the graphics client queues. The desk-browser spec and [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md) keep the Ladybird-shaped set. The browser is modelled on Ladybird and rewritten in Rust, not a port of Ladybird, Chromium, or WebKit C++.
+Those boards are a phase record. Milestone 17 stays and did not remove `display-server`, `request-server`, `browser-ui`, `web-content`, or the postcard servers the browser specs still name. The live browser image is `qemu_virt_aarch64_browser_sddf`: the shell owns smoltcp and `lerux-tls`, and paints through the graphics client queues. The desk-browser spec and [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md) keep the Ladybird-shaped set. The browser is modelled on Ladybird and rewritten in Rust, not a port of Ladybird, Chromium, or WebKit C++.
 
 The table below is the phase-72–80 trust map. Those protection domains are not in this tree.
 

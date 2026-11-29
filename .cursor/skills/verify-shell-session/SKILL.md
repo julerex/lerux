@@ -33,7 +33,7 @@ Remove the `return` after `text == b"quit"` in `maths_repl`. The check exits 1.
 ## Run
 
 ```bash
-support/verify/shell-session/check.sh
+support/payload/verify/ui/shell-session/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -46,13 +46,13 @@ Read every TLC result with `/statechart`. It shows each broken rule as its short
 
 | Step | Source |
 | --- | --- |
-| Choose maths, type an expression, quit | `maths_repl` in `userspace/pds/sddf-shell/src/main.rs` |
+| Choose maths, type an expression, quit | `maths_repl` in `userspace/pds/sddf-app/sddf-shell/src/main.rs` |
 | Choose browser, the paint returns | `app_menu` and `browse` in the same file |
 | Source a file, source again | `cmd_source` in the same file |
 
 The menu and `source` are different images. A maths step runs only while sourcing is idle, and a source step runs only while the phase is the menu.
 
-The labels a reader sees are in `support/verify/shell-session/view.mjs`. An unknown menu line stays on the menu, so the chart hides it. If you change a step the reader can see, update that file so the labels stay in the reader's words.
+The labels a reader sees are in `support/payload/verify/ui/shell-session/view.mjs`. An unknown menu line stays on the menu, so the chart hides it. If you change a step the reader can see, update that file so the labels stay in the reader's words.
 
 ## Sync commit
 

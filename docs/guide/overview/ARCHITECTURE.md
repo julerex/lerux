@@ -16,7 +16,7 @@ lerux protection domains are `#![no_std]` Rust crates. They link [rust-sel4](htt
 | Shared crates | `userspace/crates/` |
 | Host tools | `tools/` |
 
-Pins are [`deps/versions.toml`](../deps/versions.toml). Device maps are in [platforms.md](../../hardware/boards/platforms.md).
+Pins are [`deps/versions.toml`](../../../deps/versions.toml). Device maps are in [platforms.md](../../hardware/boards/platforms.md).
 
 ## Dependency hierarchy
 

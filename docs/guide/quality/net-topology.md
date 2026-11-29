@@ -14,7 +14,7 @@ The client owns smoltcp. A driver, a transmit virtualiser, a receive virtualiser
 | `qemu_virt_aarch64_fetch_sddf` | `just test-fetch-sddf` | shell (`lerux-tls` inside the client) |
 | `qemu_virt_aarch64_browser_sddf` | `just test-browser-sddf` | shell (same fetch path, then paint) |
 
-The web, agent, and program images reuse that network path. Agent rules are in [AGENTS.md](../AGENTS.md#network-image-qemu_virt_aarch64_net_sddf).
+The web, agent, and program images reuse that network path. Agent rules are in [AGENTS.md](../../../AGENTS.md#network-image-qemu_virt_aarch64_net_sddf).
 
 ## Remaining virtio boards
 

@@ -295,9 +295,10 @@ mod tests {
     #[test]
     fn comment_only_pin_file_is_empty() {
         let tmp = tempfile::tempdir().unwrap();
-        fs::create_dir_all(tmp.path().join("support")).unwrap();
+        let pins = pins_path(tmp.path());
+        fs::create_dir_all(pins.parent().unwrap()).unwrap();
         fs::write(
-            pins_path(tmp.path()),
+            &pins,
             "# Host image pins. The guest does not install packages.\n",
         )
         .unwrap();

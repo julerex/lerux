@@ -1,6 +1,6 @@
 # Acknowledgements
 
-lerux-owned code is MIT ([`LICENSE`](../LICENSE)). The projects below keep their own licenses. Pins for the kernel tree live in [`deps/versions.toml`](../deps/versions.toml). The crate graph is `Cargo.lock`.
+lerux-owned code is MIT ([`LICENSE`](../../../LICENSE)). The projects below keep their own licenses. Pins for the kernel tree live in [`deps/versions.toml`](../../../deps/versions.toml). The crate graph is `Cargo.lock`.
 
 ## Dependencies
 
@@ -19,7 +19,7 @@ These are linked or read at build time. The seL4, Microkit, and LionsOS checkout
 | [Verus](https://github.com/verus-lang/verus) | the pins in [`lerux-ring`](../../../userspace/crates/queue/lerux-ring/Cargo.toml) | Proofs for `lerux-ring` |
 | [ed25519-dalek](https://github.com/dalek-cryptography/ed25519-dalek) | 2 | Signatures on WebAssembly modules |
 
-The host command-line interface in [`tools/lerux-cli/Cargo.toml`](../tools/lerux-cli/Cargo.toml) also uses clap, anyhow, and the other crates named there. `Cargo.lock` is the full graph.
+The host command-line interface in [`tools/lerux-cli/Cargo.toml`](../../../tools/lerux-cli/Cargo.toml) also uses clap, anyhow, and the other crates named there. `Cargo.lock` is the full graph.
 
 Manuals: [seL4 documentation](https://docs.sel4.systems/), the [Microkit tutorial](https://docs.sel4.systems/projects/microkit/tutorial/welcome.html), and [Rust on seL4](https://docs.sel4.systems/projects/rust/).
 

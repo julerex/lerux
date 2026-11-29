@@ -3,8 +3,10 @@ use lerux_ladybird_image::decode_png;
 use lerux_ladybird_url::Url;
 use lerux_ladybird_web::{Page, Raster};
 
-const PAGE: &str = include_str!("../../../../../support/payload/fixtures/browser/html/image.html");
-const GRID: &[u8] = include_bytes!("../../../../../support/payload/fixtures/browser/sample/grid.png");
+const PAGE: &str =
+    include_str!("../../../../../../support/payload/fixtures/browser/html/image.html");
+const GRID: &[u8] =
+    include_bytes!("../../../../../../support/payload/fixtures/browser/sample/grid.png");
 
 fn url(text: &str) -> Url {
     Url::parse(text, None).expect("url")

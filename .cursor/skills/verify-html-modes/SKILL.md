@@ -33,7 +33,7 @@ Removing `take_raw_text` from that arm is the same exit, and the host parse of `
 ## Run
 
 ```bash
-support/verify/html-modes/check.sh
+support/payload/verify/ui/html-modes/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -46,8 +46,8 @@ Read every TLC result with `/statechart`. It shows a broken rule as its shortest
 
 | Step | Source |
 | --- | --- |
-| Title text, then leave the title | `TreeBuilder::finish` in `lerux-ladybird/crates/lerux-ladybird-html/src/document/parse.rs` |
-| Title bytes | `Document::parse` and `title_text` in `lerux-ladybird/crates/lerux-ladybird-html/src/document.rs` |
+| Title text, then leave the title | `TreeBuilder::finish` in `lerux-ladybird/crates/document/lerux-ladybird-html/src/document/parse.rs` |
+| Title bytes | `Document::parse` and `title_text` in `lerux-ladybird/crates/document/lerux-ladybird-html/src/document.rs` |
 
 The tokenizer has no state enum. The cursor and `take_raw_text` are the title's raw-text mode. Other insertion modes are outside this check.
 

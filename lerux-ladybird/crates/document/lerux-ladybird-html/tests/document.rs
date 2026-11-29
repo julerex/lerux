@@ -36,13 +36,17 @@ fn img_does_not_keep_the_next_element() {
 
 #[test]
 fn fixture_title_is_lerux() {
-    let document = Document::parse(include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html"));
+    let document = Document::parse(include_str!(
+        "../../../../../support/payload/fixtures/browser/html/fixture.html"
+    ));
     assert_eq!(document.title_text(), "lerux");
 }
 
 #[test]
 fn fixture_paragraph_is_lerux_http_fixture() {
-    let document = Document::parse(include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html"));
+    let document = Document::parse(include_str!(
+        "../../../../../support/payload/fixtures/browser/html/fixture.html"
+    ));
     let paragraph = element(&document, "p");
     assert_eq!(paragraph.name(), "p");
     assert_eq!(text_child(&paragraph), "lerux-http-fixture");
@@ -189,7 +193,9 @@ fn has_element(document: &Document, name: &str) -> bool {
 
 #[test]
 fn fixture_root_is_the_html_element() {
-    let document = Document::parse(include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html"));
+    let document = Document::parse(include_str!(
+        "../../../../../support/payload/fixtures/browser/html/fixture.html"
+    ));
     let Some(Node::Element(html)) = document.children().next() else {
         panic!("html element");
     };

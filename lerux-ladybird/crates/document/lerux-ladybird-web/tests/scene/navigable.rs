@@ -5,8 +5,10 @@ use lerux_ladybird_web::Page;
 
 const FIRST: &str = "<!DOCTYPE html><html><head><title>one</title></head><body><p><a href=\"second.html\">go</a></p></body></html>";
 const SECOND: &str = "<!DOCTYPE html><html><head><title>two</title></head><body><p>top</p><p id=mark>later</p></body></html>";
-const FRAMES: &str = include_str!("../../../../../support/payload/fixtures/browser/html/frames.html");
-const CHILD: &str = include_str!("../../../../../support/payload/fixtures/browser/html/child.html");
+const FRAMES: &str =
+    include_str!("../../../../../../support/payload/fixtures/browser/html/frames.html");
+const CHILD: &str =
+    include_str!("../../../../../../support/payload/fixtures/browser/html/child.html");
 
 fn url(text: &str) -> Url {
     Url::parse(text, None).expect("url")

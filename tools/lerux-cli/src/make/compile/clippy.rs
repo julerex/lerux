@@ -132,7 +132,9 @@ fn clippy_arch(
     target: &str,
     entries: &[ClippyEntry],
 ) -> Result<()> {
-    let target_spec = root.join("support/config/boards/targets").join(format!("{target}.json"));
+    let target_spec = root
+        .join("support/config/boards/targets")
+        .join(format!("{target}.json"));
     let target_dir = shared_target_dir(root, build_dir);
     ensure_dir(&target_dir)?;
 
@@ -164,7 +166,10 @@ fn clippy_arch(
         cmd.args(["--", "-D", "warnings"]);
 
         cmd.env("SEL4_INCLUDE_DIRS", &include);
-        cmd.env("RUST_TARGET_PATH", root.join("support/config/boards/targets"));
+        cmd.env(
+            "RUST_TARGET_PATH",
+            root.join("support/config/boards/targets"),
+        );
         cmd.env("RUSTC_BOOTSTRAP", "1");
 
         run_clippy_once(root, &target_dir, &mut cmd, entry)?;

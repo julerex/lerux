@@ -117,7 +117,13 @@ mod tests {
         let root = repo_root().unwrap();
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("smoke.lrw");
-        pack(&root, &root.join("support/payload/fixtures/keys/smoke.ed25519"), &out, None).unwrap();
+        pack(
+            &root,
+            &root.join("support/payload/fixtures/keys/smoke.ed25519"),
+            &out,
+            None,
+        )
+        .unwrap();
         let blob = fs::read(&out).unwrap();
         let vk = fs::read(root.join("support/payload/fixtures/keys/smoke.ed25519.pub")).unwrap();
         let vk: [u8; 32] = vk.as_slice().try_into().unwrap();

@@ -18,7 +18,7 @@ lerux composes Microkit systems from hand-written `.system.template` XML under `
 
 Profiles (`lerux profile build`) select a board; they do not generate SDF. Phase 41 ([plan-au-ts.md](../../plans/radio/plan-au-ts.md)) requires fewer hand-edited XML edges, validation before `microkit`, and a single source for channel IDs.
 
-Upstream inspiration is Trustworthy Systems’ [microkit_sdf_gen](https://github.com/au-ts/microkit_sdf_gen) (Python/C/Zig programmatic SDF). Host tooling rules ([AGENTS.md](../../AGENTS.md)) prefer Rust `lerux-cli` with `anyhow` / clap; userspace remains Rust-only postcard RPC, not sDDF C.
+Upstream inspiration is Trustworthy Systems’ [microkit_sdf_gen](https://github.com/au-ts/microkit_sdf_gen) (Python/C/Zig programmatic SDF). Host tooling rules ([AGENTS.md](../../../AGENTS.md)) prefer Rust `lerux-cli` with `anyhow` / clap; userspace remains Rust-only postcard RPC, not sDDF C.
 
 Inventory of mechanical vs board-specific content: [system-generation.md](../../guide/overview/system-generation.md).
 

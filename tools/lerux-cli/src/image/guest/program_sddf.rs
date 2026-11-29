@@ -83,8 +83,9 @@ mod tests {
     }
 
     fn assert_program_manifest(root: &std::path::Path) {
-        let manifest = std::fs::read_to_string(root.join("userspace/pds/sddf-app/sddf-program/Cargo.toml"))
-            .expect("program manifest");
+        let manifest =
+            std::fs::read_to_string(root.join("userspace/pds/sddf-app/sddf-program/Cargo.toml"))
+                .expect("program manifest");
         assert!(
             !manifest.contains("lerux-interface-types"),
             "manifest stays off the postcard interface crate"

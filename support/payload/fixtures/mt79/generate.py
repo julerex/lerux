@@ -3816,6 +3816,125 @@ def selected_headers(root: Path, only: list[str] | None) -> list[str]:
     return list(only)
 
 
+def _move(src: Path, dst: Path) -> None:
+    if not src.exists():
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    src.rename(dst)
+
+
+def nest_fanout() -> None:
+    """Keep each directory at six children after a flat regeneration."""
+    if not (SRC / "bits.rs").is_file():
+        return
+    for name in (
+        "mt76.rs",
+        "mt76_connac.rs",
+        "mt76_connac2_mac.rs",
+        "mt76_connac3_mac.rs",
+        "mt76_connac_mcu.rs",
+    ):
+        _move(SRC / name, SRC / "hw" / "mt76" / name)
+    for name in ("bits.rs", "dma.rs", "endian.rs", "util.rs", "prove.rs"):
+        _move(SRC / name, SRC / "hw" / "base" / name)
+    for chip in ("mt7915", "mt7921", "mt7925", "mt7996"):
+        _move(SRC / chip, SRC / "chip" / chip)
+    for name in ("mt792x.rs", "mt792x_acpi_sar.rs", "mt792x_regs.rs"):
+        _move(SRC / name, SRC / "chip" / "mt792x" / name)
+    for name in ("coredump.rs", "eeprom.rs", "testmode.rs"):
+        _move(SRC / "chip" / "mt7915" / name, SRC / "chip" / "mt7915" / "extra" / name)
+    for name in ("coredump.rs", "eeprom.rs"):
+        _move(SRC / "chip" / "mt7996" / name, SRC / "chip" / "mt7996" / "extra" / name)
+    for name in ("nan.rs", "regd.rs"):
+        _move(SRC / "chip" / "mt7925" / name, SRC / "chip" / "mt7925" / "extra" / name)
+    for name in (
+        "mt76.h",
+        "mt76_connac.h",
+        "mt76_connac2_mac.h",
+        "mt76_connac3_mac.h",
+        "mt76_connac_mcu.h",
+    ):
+        _move(INCLUDE / name, INCLUDE / "mt76" / name)
+    for name in ("dma.h", "util.h", "mt79_types.h"):
+        _move(INCLUDE / name, INCLUDE / "base" / name)
+    for chip in ("mt7915", "mt7921", "mt7925", "mt7996"):
+        _move(INCLUDE / chip, INCLUDE / "chip" / chip)
+    for name in ("mt792x.h", "mt792x_acpi_sar.h", "mt792x_regs.h"):
+        _move(INCLUDE / name, INCLUDE / "chip" / "mt792x" / name)
+    for name in ("coredump.h", "testmode.h"):
+        _move(INCLUDE / "chip" / "mt7915" / name, INCLUDE / "chip" / "mt7915" / "extra" / name)
+    (SRC / "hw" / "mod.rs").write_text("pub(crate) mod base;\npub(crate) mod mt76;\n")
+    (SRC / "hw" / "mt76" / "mod.rs").write_text(
+        "pub mod mt76;\npub mod mt76_connac;\npub mod mt76_connac2_mac;\n"
+        "pub mod mt76_connac3_mac;\npub mod mt76_connac_mcu;\n"
+    )
+    (SRC / "hw" / "base" / "mod.rs").write_text(
+        "pub(crate) mod bits;\npub(crate) mod endian;\npub mod dma;\npub mod util;\n\n"
+        "#[cfg(test)]\nmod prove;\n"
+    )
+    (SRC / "chip" / "mod.rs").write_text(
+        "pub mod mt7915;\npub mod mt7921;\npub mod mt7925;\npub mod mt7996;\npub mod mt792x;\n"
+    )
+    (SRC / "chip" / "mt792x" / "mod.rs").write_text(
+        "pub mod mt792x;\npub mod mt792x_acpi_sar;\npub mod mt792x_regs;\n"
+    )
+    (SRC / "chip" / "mt7915" / "extra" / "mod.rs").write_text(
+        "pub mod coredump;\npub mod eeprom;\npub mod testmode;\n"
+    )
+    (SRC / "chip" / "mt7996" / "extra" / "mod.rs").write_text("pub mod coredump;\npub mod eeprom;\n")
+    (SRC / "chip" / "mt7925" / "extra" / "mod.rs").write_text("pub mod nan;\npub mod regd;\n")
+    for chip, kept, extra in (
+        ("mt7915", ("mac", "mcu", "mt7915", "regs"), ("coredump", "eeprom", "testmode")),
+        ("mt7996", ("mac", "mcu", "mt7996", "regs"), ("coredump", "eeprom")),
+        ("mt7925", ("mac", "mcu", "mt7925", "regs"), ("nan", "regd")),
+    ):
+        body = [f"//! `{chip}` headers reconstructed from Linux v7.3.5 mt76.", "", "mod extra;"]
+        body.append("pub use extra::{" + ", ".join(extra) + "};")
+        body.extend(f"pub mod {name};" for name in kept)
+        body.append("")
+        (SRC / "chip" / chip / "mod.rs").write_text("\n".join(body))
+    lib = (SRC / "lib.rs").read_text()
+    start = lib.find("mod bits;\n")
+    end = lib.find("pub mod util;\n")
+    if start != -1 and end != -1:
+        end += len("pub mod util;\n")
+        nested = (
+            "mod hw;\nmod chip;\n\n"
+            "pub(crate) use hw::base::{bits, endian};\n"
+            "pub use hw::base::{dma, util};\n"
+            "pub use hw::mt76::{mt76, mt76_connac, mt76_connac2_mac, mt76_connac3_mac, mt76_connac_mcu};\n"
+            "pub use chip::{mt7915, mt7921, mt7925, mt7996};\n"
+            "pub use chip::mt792x::{mt792x, mt792x_acpi_sar, mt792x_regs};\n\n"
+            "pub use bits::{bit, div, genmask, rem, shl, shr};\n"
+            "pub use endian::{Be16, Be32, Be64, Le16, Le32, Le64};\n"
+        )
+        lib = lib[:start] + nested + lib[end:]
+        lib = lib.replace("#[cfg(test)]\nmod prove;\n", "")
+        (SRC / "lib.rs").write_text(lib)
+    prove = SRC / "hw" / "base" / "prove.rs"
+    if prove.is_file():
+        text = prove.read_text()
+        text = text.replace('#include "mt7915/coredump.h"', '#include "mt7915/extra/coredump.h"')
+        text = text.replace('#include "mt7915/testmode.h"', '#include "mt7915/extra/testmode.h"')
+        old = 'let include = concat!(env!("CARGO_MANIFEST_DIR"), "/include");\n    let compiled = std::process::Command::new("gcc")\n        .args(["-std=gnu11", "-I", include])\n'
+        new = (
+            'let include_base = concat!(env!("CARGO_MANIFEST_DIR"), "/include/base");\n'
+            '    let include_mt76 = concat!(env!("CARGO_MANIFEST_DIR"), "/include/mt76");\n'
+            '    let include_chip = concat!(env!("CARGO_MANIFEST_DIR"), "/include/chip");\n'
+            '    let include_mt792x = concat!(env!("CARGO_MANIFEST_DIR"), "/include/chip/mt792x");\n'
+            '    let compiled = std::process::Command::new("gcc")\n'
+            '        .args(["-std=gnu11", "-I", include_base, "-I", include_mt76, "-I", include_chip, "-I", include_mt792x])\n'
+        )
+        text = text.replace(old, new)
+        prove.write_text(text)
+    for path in INCLUDE.rglob("*.h"):
+        text = path.read_text()
+        updated = text.replace('#include "../mt79_types.h"', '#include "mt79_types.h"')
+        updated = updated.replace('#include "../mt76_connac_mcu.h"', '#include "mt76_connac_mcu.h"')
+        if updated != text:
+            path.write_text(updated)
+
+
 def generate(root: Path, rels: list[str]) -> None:
     selected = set(rels)
     bags = {rel: load_header(root, rel, selected) for rel in rels}
@@ -3853,6 +3972,7 @@ def generate(root: Path, rels: list[str]) -> None:
     files[SRC / "prove.rs"] = prove_rust(groups)
     files[REPO / "support/payload/fixtures/mt79/proof.txt"] = proof_text(bags)
     write_outputs(files)
+    nest_fanout()
     formatted = subprocess.run(
         ["cargo", "fmt", "-p", "lerux-mt79"],
         cwd=REPO,

@@ -16,7 +16,8 @@ pub const LOGIN: &[u8] = b"lerux login: root (automatic login)\n\n";
 pub const PROMPT: &[u8] = b"[root@lerux ~]# ";
 
 /// archiso `configs/releng/airootfs/etc/motd`, escapes included.
-pub static MOTD: &[u8] = include_bytes!("../../../../../support/payload/fixtures/console/archiso-motd");
+pub static MOTD: &[u8] =
+    include_bytes!("../../../../../support/payload/fixtures/console/archiso-motd");
 
 /// Lines above the prompt on the I217 shell. Each fits an 80-column page.
 pub static I217_NOTE: &[u8] = b"\

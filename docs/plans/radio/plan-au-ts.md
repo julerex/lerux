@@ -262,7 +262,7 @@ LionsOS `components/fs/fat`, `components/fs/nfs`, `examples/fileio`.
 - [x] Formalize modes: `lerux test --mode auto|qemu|hw-serial` (+ `LERUX_TEST_MODE`); `just test-hw`
 - [x] Expects as data: [`support/config/boards/smoke-expects.toml`](../../../support/config/boards/smoke-expects.toml) shared by QEMU and hw-serial
 - [x] Board lock: `LERUX_HW_LOCK_DIR` / `{board}.lock` (PID + stale reclaim)
-- [x] CI: [`.github/workflows/hw-serial.yml`](../.github/workflows/hw-serial.yml) `workflow_dispatch` + `self-hosted,lerux-hw` when `LERUX_HW_ENABLED=true`
+- [x] CI: [`.github/workflows/hw-serial.yml`](../../../.github/workflows/hw-serial.yml) `workflow_dispatch` + `self-hosted,lerux-hw` when `LERUX_HW_ENABLED=true`
 - [x] Docs: [`ci.md`](../../guide/ops/ci.md), [`boards.md`](../../hardware/boards/boards.md)
 
 ### Out of scope

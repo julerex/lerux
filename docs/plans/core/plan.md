@@ -592,7 +592,7 @@ Near-term priority for 61–70 was **61 → 62 → 64**. That program, [phases 7
 
 ## Phases 71–80 — Interactive surface ✅
 
-QEMU-only **browser + agent** program. The browser is modelled on Ladybird's engine shape and process isolation and rewritten in Rust. It is not a port of the Ladybird, Chromium, or WebKit C++ sources. Steal Grok Build’s tool loop; do not port C++/std binaries. JavaScript and WebAssembly are approved ([ADR-012](../../decisions/007-012/012-ordinary-webassembly.md), [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md)). Living checklist: **[`plan-interactive.md`](plan-interactive.md)**. ADR: **[ADR-009](../../decisions/007-012/009-interactive-surface.md)**. Milestone 17 of [plan-lionsos.md](plan-lionsos.md) stays; it removed the postcard guest model and did not remove these domains.
+QEMU-only **browser + agent** program. The browser is modelled on Ladybird's engine shape and process isolation and rewritten in Rust. It is not a port of the Ladybird, Chromium, or WebKit C++ sources. Steal Grok Build’s tool loop; do not port C++/std binaries. JavaScript and WebAssembly are approved ([ADR-012](../../decisions/007-012/012-ordinary-webassembly.md), [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md)). Living checklist: **[`plan-interactive.md`](plan-interactive.md)**. ADR: **[ADR-009](../../decisions/007-012/009-interactive-surface.md)**. Milestone 17 of [plan-lionsos.md](plan-lionsos.md) stays; it removed the postcard guest model and did not remove these domains.
 
 ## Phase 71 — ADR + domain language ✅
 

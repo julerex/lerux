@@ -8,7 +8,7 @@ Status: resolved
 
 For the Gigabyte GA-Z97-D3H as this repo describes it, which network controller would carry a fetched page, what identity and plan does the repo already record, and what can a protection domain actually transmit today?
 
-Cover `pc_z97_d3h` and `pc_z97_d3h_rtl8852be`. Keep the recorded facts separate from the open follow-on named native e1000e (and AHCI) in [docs/plan-arch.md](../../../docs/plan-arch.md) and [docs/boards.md](../../../docs/boards.md). Virtio-pci workstation images do not boot this motherboard. Do not propose a driver design. Do not reboot the machine.
+Cover `pc_z97_d3h` and `pc_z97_d3h_rtl8852be`. Keep the recorded facts separate from the open follow-on named native e1000e (and AHCI) in [docs/plans/core/plan-arch.md](../../../docs/plans/core/plan-arch.md) and [docs/hardware/boards/boards.md](../../../docs/hardware/boards/boards.md). Virtio-pci workstation images do not boot this motherboard. Do not propose a driver design. Do not reboot the machine.
 
 ## Answer
 

@@ -34,7 +34,7 @@ The host call is the same sequence: the third byte must be `Key::Char(b'a')`. Re
 ## Run
 
 ```bash
-support/verify/desk-keys/check.sh
+support/payload/verify/ui/desk-keys/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -47,14 +47,14 @@ Read every TLC result with `/statechart`. It shows each broken rule as its short
 
 | Step | Source |
 | --- | --- |
-| Prefix, next byte, letter | `from_set1` in `userspace/crates/lerux-input/src/lib.rs` |
-| Held usage | `decode` in `userspace/pds/console-driver/src/hid.rs` |
-| Poll before ready | `UsbKbd::poll` in `userspace/pds/console-driver/src/xhci.rs` |
-| Port stage | `PortStop::later` in `userspace/crates/lerux-swift/src/bt.rs` |
+| Prefix, next byte, letter | `from_set1` in `userspace/crates/desk/lerux-input/src/lib.rs` |
+| Held usage | `decode` in `userspace/pds/board/console/console-driver/src/input/hid.rs` |
+| Poll before ready | `UsbKbd::poll` in `userspace/pds/board/console/console-driver/src/usb/xhci.rs` |
+| Port stage | `PortStop::later` in `userspace/crates/desk/lerux-swift/src/device/bt.rs` |
 
 `console-driver` `scancode.rs` has a second set-1 decoder. This check's host proof is `from_set1`. The chart labels only that letter. It hides the held-key report, the controller poll, and the Bluetooth port, which run beside the key and do not change the letter.
 
-The labels are in `support/verify/desk-keys/view.mjs`. If you change a step the reader can see, update that file so the labels stay in the reader's words. Do not give a set-1 failure and a HID failure the same label.
+The labels are in `support/payload/verify/ui/desk-keys/view.mjs`. If you change a step the reader can see, update that file so the labels stay in the reader's words. Do not give a set-1 failure and a HID failure the same label.
 
 ## Sync commit
 

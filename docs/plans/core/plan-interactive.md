@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-10 (phases 71–80 done)
 
-**Status:** This page is the phase record for phases 71–80. Milestone 17 stays in [`plan-lionsos.md`](plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers the browser specs still name. Those stay in [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md), including that plan's milestone 17 (Forms). New work does not add postcard types. The current browser command is `just test-browser-sddf`. JavaScript and WebAssembly are approved.
+**Status:** This page is the phase record for phases 71–80. Milestone 17 stays in [`plan-lionsos.md`](plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers the browser specs still name. Those stay in [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md), including that plan's milestone 17 (Forms). New work does not add postcard types. The current browser command is `just test-browser-sddf`. JavaScript and WebAssembly are approved.
 
 Related: [`plan.md`](plan.md) (roadmap 1–82), [`plan-qemu.md`](plan-qemu.md) (phases 61–70, done), [`plan-arch.md`](plan-arch.md) (phases 50–60 + Physical RPi4 lab), [`plan-au-ts.md`](../radio/plan-au-ts.md) (sDDF inspiration), [`context.md`](../../guide/overview/context.md), [ADR-009](../../decisions/007-012/009-interactive-surface.md).
 
@@ -38,7 +38,7 @@ Lifted: **QEMU software framebuffer** owned by `display-server`. Apps present vi
 
 Approved:
 
-- JavaScript and WebAssembly. The script engine follows Ladybird's LibJS stages in `lerux-ladybird-js`. WebAssembly is ordinary Wasm through `wasmi` in `lerux-wasm` ([ADR-012](../../decisions/007-012/012-ordinary-webassembly.md)), including modules a page runs. See [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md) milestones 13, 14, and 18. The engines are a Rust rewrite of that shape, not a port of Ladybird, Chromium, or WebKit C++.
+- JavaScript and WebAssembly. The script engine follows Ladybird's LibJS stages in `lerux-ladybird-js`. WebAssembly is ordinary Wasm through `wasmi` in `lerux-wasm` ([ADR-012](../../decisions/007-012/012-ordinary-webassembly.md)), including modules a page runs. See [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md) milestones 13, 14, and 18. The engines are a Rust rewrite of that shape, not a port of Ladybird, Chromium, or WebKit C++.
 
 Still forbidden:
 
@@ -82,7 +82,7 @@ From Ladybird `Documentation/ProcessArchitecture.md` and `Services/`:
 | RequestServer | HTTP(S)/WS/DNS; WebContent has no NIC | `request-server` in front of `tls-proxy` / `net-server` |
 | ImageDecoder | decode one image in a fresh process | deferred |
 | Compositor | GPU/OpenGL present | skip; `display-server` software blit |
-| WasmCompiler / WebWorker | approved shape | out of 71–80. Scripts and WebAssembly are approved in [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md) (milestones 13, 14, 18, and 19). The engine is `wasmi` ([ADR-012](../../decisions/007-012/012-ordinary-webassembly.md)), rewritten in Rust, not a port of Ladybird, Chromium, or WebKit C++ |
+| WasmCompiler / WebWorker | approved shape | out of 71–80. Scripts and WebAssembly are approved in [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md) (milestones 13, 14, 18, and 19). The engine is `wasmi` ([ADR-012](../../decisions/007-012/012-ordinary-webassembly.md)), rewritten in Rust, not a port of Ladybird, Chromium, or WebKit C++ |
 
 `web-content` **cannot** use the network or filesystem except through `request-server`. That is ADR-003/007 with a Ladybird name.
 

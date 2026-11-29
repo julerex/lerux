@@ -41,5 +41,5 @@ The stub stays under GRUB because of the mode line, not because ADR-014 showed t
 
 ## References
 
-- [`.cursor/skills/uefi-grub-iso/SKILL.md`](../../.cursor/skills/uefi-grub-iso/SKILL.md)
+- [`.cursor/skills/uefi-grub-iso/SKILL.md`](../../../.cursor/skills/uefi-grub-iso/SKILL.md)
 - [boards.md](../../hardware/boards/boards.md)

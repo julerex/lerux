@@ -176,7 +176,10 @@ fn pd_cargo_command(
     {
         cmd.env("LERUX_GIT_DESCRIBE", describe);
     }
-    cmd.env("RUST_TARGET_PATH", root.join("support/config/boards/targets"));
+    cmd.env(
+        "RUST_TARGET_PATH",
+        root.join("support/config/boards/targets"),
+    );
     cmd.env("RUSTC_BOOTSTRAP", "1");
     cmd
 }

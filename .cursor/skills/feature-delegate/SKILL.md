@@ -11,7 +11,7 @@ A code-writing feature delegate is a poteto-agent. The prompt carries the poteto
 Before the Task spawn, run:
 
 ```bash
-python3 support/check-spawn.py --role feature-impl --subagent "<subagent_type>" --prompt "<prompt>"
+python3 support/scripts/check/check-spawn.py --role feature-impl --subagent "<subagent_type>" --prompt "<prompt>"
 ```
 
 A non-zero exit is a refusal. Do not spawn. How explorers are not this role. They stay on the subagent type the how skill names, and they use `--role how-explorer`.

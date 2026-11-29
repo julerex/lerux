@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (Phase 71; phases 72–80 done). Milestone 17 stays in [`plan-lionsos.md`](../../plans/core/plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers this record names. Those stay in the desk-browser spec and [`../../lerux-ladybird/PLAN.md`](../../lerux-ladybird/PLAN.md). The current browser command is `just test-browser-sddf`. JavaScript and WebAssembly are approved.
+Accepted (Phase 71; phases 72–80 done). Milestone 17 stays in [`plan-lionsos.md`](../../plans/core/plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers this record names. Those stay in the desk-browser spec and [`../../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md). The current browser command is `just test-browser-sddf`. JavaScript and WebAssembly are approved.
 
 ## Date
 
@@ -43,7 +43,7 @@ Constraints that still hold:
 
    `web-content` has **no** `NetClient` / `TlsClient` / `FsClient`. It speaks `HttpRequest` to `request-server` and paints into the bitmap MR. That is Ladybird’s load-bearing isolation, expressed as Microkit channels.
 
-3. **Engines are a Rust rewrite of Ladybird's shape** under `#![no_std]` + `alloc`. The browser is modelled on Ladybird's engine shape and process isolation and rewritten in Rust. It is not a port of the Ladybird, Chromium, or WebKit C++ sources. Do not embed Servo (std, threads, SpiderMonkey, GPU). Do not compile Ladybird’s workspace. JavaScript and WebAssembly are approved. The script engine follows Ladybird's LibJS stages in `lerux-ladybird-js` ([`../../lerux-ladybird/PLAN.md`](../../lerux-ladybird/PLAN.md)). WebAssembly is ordinary Wasm through `wasmi` in `lerux-wasm` ([ADR-012](012-ordinary-webassembly.md)), including the browser module path in that plan. `wasmtime` and the WebAssembly Micro Runtime stay out. Phases 71–80 shipped HTML and CSS only; that record is not a ceiling against script or Wasm.
+3. **Engines are a Rust rewrite of Ladybird's shape** under `#![no_std]` + `alloc`. The browser is modelled on Ladybird's engine shape and process isolation and rewritten in Rust. It is not a port of the Ladybird, Chromium, or WebKit C++ sources. Do not embed Servo (std, threads, SpiderMonkey, GPU). Do not compile Ladybird’s workspace. JavaScript and WebAssembly are approved. The script engine follows Ladybird's LibJS stages in `lerux-ladybird-js` ([`../../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md)). WebAssembly is ordinary Wasm through `wasmi` in `lerux-wasm` ([ADR-012](012-ordinary-webassembly.md)), including the browser module path in that plan. `wasmtime` and the WebAssembly Micro Runtime stay out. Phases 71–80 shipped HTML and CSS only; that record is not a ceiling against script or Wasm.
 
 4. **Agent is a PD + serial TUI + tools over existing IPC.** Steal Grok Build’s loop (prompt → tool-calls → tools → model) and the core tool kinds **Read, Edit, Write, ListDir, Search, Execute, WebFetch**. Reimplement them on `FsRequest`, shell `run` (Phase 69), and `request-server`. Isolation **is** the PD set — not Landlock. Do not port `xai-grok-pager`, tokio, ratatui, or MCP stdio servers.
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copy arch-probe-out off a CAPTURE partition into support/arch-probe/scripts/out/.
+# Copy arch-probe-out off a CAPTURE partition into support/arch-probe/out/.
 #
 # The partition is mounted read-only. The stick is not erased. With no device,
 # USB sticks that have a CAPTURE partition are listed when more than one is
@@ -234,7 +234,7 @@ resolve_node() {
 
 copy_out() {
   local stamp_dir stamp product slug dest out found=0
-  out=$root/support/arch-probe/scripts/out
+  out=$root/support/arch-probe/out
   mkdir -p "$out"
   shopt -s nullglob
   for stamp_dir in "$mnt"/arch-probe-out/*; do

@@ -54,8 +54,9 @@ mod tests {
             shell_board_feature("x86_64_generic_fetch_native"),
             "board-x86_64_generic_fetch_sddf"
         );
-        let manifest = fs::read_to_string(repo_root().join("userspace/pds/sddf-app/sddf-shell/Cargo.toml"))
-            .expect("shell manifest");
+        let manifest =
+            fs::read_to_string(repo_root().join("userspace/pds/sddf-app/sddf-shell/Cargo.toml"))
+                .expect("shell manifest");
         assert!(manifest
             .contains("board-x86_64_generic_fetch_native = [\"board-x86_64_generic_fetch_sddf\"]"));
         let native = tempfile::tempdir().expect("tempdir");

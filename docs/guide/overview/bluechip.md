@@ -49,14 +49,14 @@ The Swift X image (`swift_sfx14_41g`) is the most laptop-complete lerux image an
 
 ## Proxy board: `qemu_virt_aarch64_bluechip`
 
-Three increments. Each is a `boards.toml` entry plus its smoke, following [`.cursor/skills/port-and-smoke/SKILL.md`](../.cursor/skills/port-and-smoke/SKILL.md).
+Three increments. Each is a `boards.toml` entry plus its smoke, following [`.cursor/skills/port-and-smoke/SKILL.md`](../../../.cursor/skills/port-and-smoke/SKILL.md).
 
 ### Tier 1: configuration
 
 - A Microkit board variant of `qemu_virt_aarch64_el1` with `QEMU_GIC_VERSION=3` and `ARM_CPU=cortex-a72`.
 - `qemu.rs` gains `virtualization=off,gic-version=3` and `-cpu max` for this board.
 - The sDDF images run unchanged on it. Any that do not are real BlueChip findings about EL1 and GICv3.
-- The board variant is an edit to `build_sdk.py` in the Microkit tree. [AGENTS.md](../AGENTS.md) says not to modify `deps/workspace/`. This needs a decision record for a carried patch, and a `build-sdk` path beside `fetch-sdk` in [`ci.md`](../ops/ci.md).
+- The board variant is an edit to `build_sdk.py` in the Microkit tree. [AGENTS.md](../../../AGENTS.md) says not to modify `deps/workspace/`. This needs a decision record for a carried patch, and a `build-sdk` path beside `fetch-sdk` in [`ci.md`](../ops/ci.md).
 
 ### Tier 2: UEFI boot
 
@@ -105,6 +105,6 @@ The closest thing to a BlueChip emulator today is another Snapdragon X Elite lap
 - [platforms.md](../../hardware/boards/platforms.md)
 - [ADR-014](../../decisions/013-014/014-uefi-mb2-stub.md)
 - [`support/config/boards/boards.toml`](../../../support/config/boards/boards.toml)
-- [`deps/versions.toml`](../deps/versions.toml): seL4 16.0.0, Microkit 2.3.0
+- [`deps/versions.toml`](../../../deps/versions.toml): seL4 16.0.0, Microkit 2.3.0
 - [Microkit 2.3.0 `build_sdk.py`](https://github.com/seL4/microkit/blob/2.3.0/build_sdk.py): `qemu_virt_aarch64_el1`
 - [seL4 16.0.0 `qemu-arm-virt` config](https://github.com/seL4/seL4/blob/16.0.0/src/plat/qemu-arm-virt/config.cmake): `QEMU_GIC_VERSION`, `ARM_CPU`

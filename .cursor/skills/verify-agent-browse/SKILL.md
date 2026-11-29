@@ -42,7 +42,7 @@ A fitting name already has result length 4 and the bytes `host`. The agent never
 From the repository root:
 
 ```bash
-support/verify/agent-browse/check.sh
+support/payload/verify/agent/agent-browse/check.sh
 ```
 
 Java 11 or newer is required. The first run downloads TLC 1.7.4 (`tla2tools.jar`, sha256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc`. Later runs reuse that jar.
@@ -72,7 +72,7 @@ Read every TLC result with `/statechart`. It shows each invariant violation as i
 | `agent_mark_browse`, `agent_answer_browse`, `agent_browse_accepted`, `agent_store_outcome` | `lerux-sddf` `agent.rs` |
 | sticky wait and the root's `recv_ntfn` | `lerux-cothread` `microkit_cothread_wait_on_channel`, `microkit_cothread_recv_ntfn`, `block_running`, `signal_one` |
 
-Line numbers are the comment at the top of `support/verify/agent-browse/AgentBrowse.tla`. One TLA action is one branch in that source. The Rust twin is `support/verify/agent-browse/replay`. It calls the four page functions and reads the notify sites from the protection-domain source. The TLA module does not execute Rust. The two have to change together when a branch changes. `fits.cfg` and `reject.cfg` are the probed constants at the sync commit. The check regenerates them from the functions and the source, and exits 2 when the committed files have fallen behind.
+Line numbers are the comment at the top of `support/payload/verify/agent/agent-browse/AgentBrowse.tla`. One TLA action is one branch in that source. The Rust twin is `support/payload/verify/agent/agent-browse/replay`. It calls the four page functions and reads the notify sites from the protection-domain source. The TLA module does not execute Rust. The two have to change together when a branch changes. `fits.cfg` and `reject.cfg` are the probed constants at the sync commit. The check regenerates them from the functions and the source, and exits 2 when the committed files have fallen behind.
 
 Sync commit: `1a924e4f71bfe996e2a678af618b0ba12a095d19`
 

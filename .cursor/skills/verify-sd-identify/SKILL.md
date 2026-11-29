@@ -33,7 +33,7 @@ The same guard is required in `write_sector`. Reordering CMD7 after CMD16 in `id
 ## Run
 
 ```bash
-support/verify/sd-identify/check.sh
+support/payload/verify/storage/sd-identify/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -46,7 +46,7 @@ Read every TLC result with `/statechart`. It shows each broken rule as its short
 
 | Step | Source |
 | --- | --- |
-| CMD0, CMD8, CMD2, CMD3, CMD7, CMD16 | `identify_card` in `userspace/pds/emmc2-driver/src/emmc2.rs` |
+| CMD0, CMD8, CMD2, CMD3, CMD7, CMD16 | `identify_card` in `userspace/pds/board/storage/emmc2-driver/src/emmc2.rs` |
 | Transfer after `initialized` | `read_sector` and `write_sector` in the same file |
 
 `init_card` sets `initialized` after `identify_card` and `read_capacity`. ACMD41 inside `wait_sdhc_ready` sits between CMD8 and CMD2 and is not a separate chart state.

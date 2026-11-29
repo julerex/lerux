@@ -4,7 +4,8 @@ use lerux_ladybird_web::{
     Width,
 };
 
-const FIXTURE: &str = include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html");
+const FIXTURE: &str =
+    include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html");
 const RED: Color = Color::opaque(0xff, 0, 0);
 const BLUE: Color = Color::opaque(0, 0, 0xff);
 const WHITE: Color = Color::opaque(0xff, 0xff, 0xff);

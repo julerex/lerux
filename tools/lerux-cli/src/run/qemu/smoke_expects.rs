@@ -68,7 +68,8 @@ pub fn smoke_test_for_board(root: &Path, board: &str) -> Result<SmokeTest> {
     let path = expects_path(root);
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("read smoke expects {}", path.display()))?;
-    let file: FileRoot = toml::from_str(&text).context("parse support/config/boards/smoke-expects.toml")?;
+    let file: FileRoot =
+        toml::from_str(&text).context("parse support/config/boards/smoke-expects.toml")?;
 
     let Some(spec) = file.boards.get(board) else {
         bail!(

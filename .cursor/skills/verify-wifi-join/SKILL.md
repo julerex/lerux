@@ -34,7 +34,7 @@ In `Mac::associate`, change both `return Stage::Scan` lines to `return Stage::Wa
 ## Run
 
 ```bash
-support/verify/wifi-join/check.sh
+support/payload/verify/net/wifi-join/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -47,17 +47,17 @@ Read every TLC result with `/statechart`. It shows each broken rule as its short
 
 | Step | Source |
 | --- | --- |
-| Swift `setup-wifi` | `dispatch_swift`, `cmd_setup_wifi`, `join_chosen` in `userspace/pds/sddf-shell/src/main.rs` |
-| QEMU desk menu `wifi` or `3` | `dispatch_psk` and `post_wifi` in `userspace/pds/console-shell/src/main.rs` |
-| Passphrase length | `key_ok` in `userspace/crates/lerux-swift/src/wpa.rs` |
-| Scan, auth, assoc, handshake | `Mac::associate` in `userspace/pds/swift-mt7921/src/join.rs` |
-| Handshake reply must be `[1]` | `associate` in `userspace/crates/lerux-swift/src/wifi.rs` |
-| Firmware gate | `mac.stage == Stage::Wait` in `userspace/pds/swift-mt7921/src/device.rs` |
-| Absent radio, missing firmware, empty passphrase, silent handshake | `bring_up` in `userspace/crates/lerux-swift/src/wifi.rs` |
+| Swift `setup-wifi` | `dispatch_swift`, `cmd_setup_wifi`, `join_chosen` in `userspace/pds/sddf-app/sddf-shell/src/main.rs` |
+| QEMU desk menu `wifi` or `3` | `dispatch_psk` and `post_wifi` in `userspace/pds/board/console/console-shell/src/main.rs` |
+| Passphrase length | `key_ok` in `userspace/crates/desk/lerux-swift/src/radio/wpa.rs` |
+| Scan, auth, assoc, handshake | `Mac::associate` in `userspace/pds/board/swift/swift-mt7921/src/join.rs` |
+| Handshake reply must be `[1]` | `associate` in `userspace/crates/desk/lerux-swift/src/radio/wifi.rs` |
+| Firmware gate | `mac.stage == Stage::Wait` in `userspace/pds/board/swift/swift-mt7921/src/device.rs` |
+| Absent radio, missing firmware, empty passphrase, silent handshake | `bring_up` in `userspace/crates/desk/lerux-swift/src/radio/wifi.rs` |
 
 The four-way handshake inside `four_way` is one stage here (`Eapol`), not the four messages. The firmware words `own` through `mac` are the `Wait` gate, not a stage of their own.
 
-The labels a reader sees are in `support/verify/wifi-join/view.mjs`. The chart hides the step that stays on a stopped stage or on "Handshake finished". If you change a step the reader can see, update that file so the labels stay in the reader's words.
+The labels a reader sees are in `support/payload/verify/net/wifi-join/view.mjs`. The chart hides the step that stays on a stopped stage or on "Handshake finished". If you change a step the reader can see, update that file so the labels stay in the reader's words.
 
 ## Sync commit
 

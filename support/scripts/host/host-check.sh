@@ -30,4 +30,4 @@ cargo test -p lerux-image
 # Phase 60 Track D: PPC priority + service-class band checks (host, no QEMU)
 cargo run -q -p lerux-cli -- profile check-qos
 # Desk probe summary. The fixture is the Swift framebuffer and the Z97 COM1 line.
-bash support/arch-probe/scripts/scripts/summarize.sh --check
+bash support/arch-probe/scripts/summarize.sh --check

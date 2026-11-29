@@ -40,7 +40,7 @@ The semaphore half of the schedule is not reached. A passing wake trace is not e
 From the repository root:
 
 ```bash
-support/verify/cothread-contract/check.sh
+support/payload/verify/device/cothread-contract/check.sh
 ```
 
 Java 11 or newer is required. The first run downloads TLC 1.7.4 (`tla2tools.jar`, sha256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc`. Later runs reuse that jar. Do not commit the jar.
@@ -67,9 +67,9 @@ Read every TLC result with `/statechart`. It shows each invariant violation as i
 | recv from the root, then switch | `microkit_cothread_recv_ntfn` |
 | the root cannot block | `block_running` |
 | signal one waiter and leave it running | `signal_one` |
-| process lock around the runtime, dropped before a switch | host tests in `lerux-cothread`, and `support/verify/cothread-contract/replay` |
+| process lock around the runtime, dropped before a switch | host tests in `lerux-cothread`, and `support/payload/verify/device/cothread-contract/replay` |
 
-Line numbers are the comment at the top of `support/verify/cothread-contract/CothreadContract.tla`. One TLA action is one branch in that source. The Rust twin is `support/verify/cothread-contract/replay`. It calls the real runtime. The TLA module does not execute Rust. The two have to change together when a branch changes. `wake.cfg` and `full.cfg` are the probed constants at the sync commit. The check regenerates them from the runtime and exits 2 when the committed files have fallen behind.
+Line numbers are the comment at the top of `support/payload/verify/device/cothread-contract/CothreadContract.tla`. One TLA action is one branch in that source. The Rust twin is `support/payload/verify/device/cothread-contract/replay`. It calls the real runtime. The TLA module does not execute Rust. The two have to change together when a branch changes. `wake.cfg` and `full.cfg` are the probed constants at the sync commit. The check regenerates them from the runtime and exits 2 when the committed files have fallen behind.
 
 Sync commit: `c7ba3dc5404dc80491ca978e358279b1892dd0d3`
 
@@ -77,7 +77,7 @@ Move that hash forward only after you have re-read the covered functions at the 
 
 ## When the covered code changes
 
-1. Read the diff of `userspace/crates/lerux-cothread/src/lib.rs`. Leave the assembly syntax in `switch.rs` alone.
+1. Read the diff of `userspace/crates/queue/lerux-cothread/src/lib.rs`. Leave the assembly syntax in `switch.rs` alone.
 2. If a branch was added, removed, or reordered, change that action in `CothreadContract.tla` and the same step in `replay/src/main.rs`. Keep `Release` immediately before a step that changes `running`.
 3. If only a panic condition changed, the Rust checker already calls it. Change the TLA action when the call returns instead of panicking, or when a full pool returns something other than `NULL_HANDLE`. Update `wake.cfg` and `full.cfg` from the new probe only after that effect is what you intend.
 4. Re-run the check. On exit 2, replay the trace as calls on the real runtime. A step you cannot replay is a modeling error. Fix the model. Leave `NoForbidden` and `SwitchBeforeReturn` as they are.

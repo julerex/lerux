@@ -33,7 +33,7 @@ The same exit happens if any one of these is missing: `TX_DD` in `reclaim_tx`, `
 ## Run
 
 ```bash
-support/verify/device-completion/check.sh
+support/payload/verify/device/device-completion/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -46,11 +46,11 @@ Read every TLC result with `/statechart`. It shows a broken rule as its shortest
 
 | Step | Source |
 | --- | --- |
-| Receive descriptor done | `copy_rx` in `userspace/pds/sddf-e1000e-driver/src/engine.rs` |
+| Receive descriptor done | `copy_rx` in `userspace/pds/sddf-net/devices/sddf-e1000e-driver/src/engine.rs` |
 | Transmit descriptor done | `reclaim_tx` in the same file |
-| GENET ownership bit | `transmit` and `receive` in `userspace/pds/genet-driver/src/genet.rs` |
-| NVMe phase bit | `poll` in `userspace/pds/swift-nvme/src/main.rs` |
-| AHCI command slot | `run_dma` in `userspace/pds/sddf-ahci-driver/src/engine.rs` |
+| GENET ownership bit | `transmit` and `receive` in `userspace/pds/sddf-net/devices/genet-driver/src/genet.rs` |
+| NVMe phase bit | `poll` in `userspace/pds/board/swift/swift-nvme/src/main.rs` |
+| AHCI command slot | `run_dma` in `userspace/pds/sddf-block/sddf-ahci-driver/src/engine.rs` |
 
 One buffer. The four devices share the step "the device finishes, then software copies". The model does not cover ring indexes or a second descriptor.
 

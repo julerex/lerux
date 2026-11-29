@@ -17,7 +17,7 @@ Rules for a cross-architecture port and for a QEMU smoke in this repository. The
 
 A smoke is done when the serial log contains the expected lines. Read that file. A delegate summary, a completion notice, and a shell pipeline whose last command is `tail` or `echo` are not the result. The recipe status line is.
 
-The guest proof is that recipe's exit status plus the serial log that recipe wrote under `build/smoke-logs/` (or `$BUILD/smoke-logs/`). A workflow check count is a suite result for the boards the workflow builds. A `sibling smoke:` line from `support/check-sibling-smoke.py` is a recipe-name match. Neither is the guest proof for a board the workflow excludes (`ci = false`).
+The guest proof is that recipe's exit status plus the serial log that recipe wrote under `build/smoke-logs/` (or `$BUILD/smoke-logs/`). A workflow check count is a suite result for the boards the workflow builds. A `sibling smoke:` line from `support/scripts/check/check-sibling-smoke.py` is a recipe-name match. Neither is the guest proof for a board the workflow excludes (`ci = false`).
 
 When an interrupt binding is still provisional, keep it provisional in the milestone text until the success path records whether the guest took that interrupt. A measurement planned only on the failure branch never runs when the expect list matches. A green expect list alone does not prove the pin.
 
@@ -75,11 +75,11 @@ When a device reset reloads nonvolatile configuration (EEPROM or equivalent), wr
 
 Jobs that share one build-driver target directory run one at a time. Host-only tests use `just test-host <crate>` or `just check-host <crate>`. Both set `CARGO_TARGET_DIR` to `build/host` and do not start `just check-pd`.
 
-Before a Task spawn, run `python3 support/check-spawn.py` with the role, the subagent type, and the prompt. A how explorer uses `--role how-explorer`. A how explainer uses `--role how-explainer`. Both require the literal `readonly: true` in the prompt. A non-zero exit is a refusal. Do not spawn.
+Before a Task spawn, run `python3 support/scripts/check/check-spawn.py` with the role, the subagent type, and the prompt. A how explorer uses `--role how-explorer`. A how explainer uses `--role how-explainer`. Both require the literal `readonly: true` in the prompt. A non-zero exit is a refusal. Do not spawn.
 
-Before the numbered plan skill does any other work, run `python3 support/check-plan-owner.py --skills` with every attached skill name. If poteto-mode is one of them, the script exits non-zero and names the design doc.
+Before the numbered plan skill does any other work, run `python3 support/scripts/check/check-plan-owner.py --skills` with every attached skill name. If poteto-mode is one of them, the script exits non-zero and names the design doc.
 
-A change that touches a shared filesystem config writer is not done until `python3 support/check-sibling-smoke.py` exits zero. That requires `ci = true` on the new board, or a sibling `just test-...` recipe named in the test plan.
+A change that touches a shared filesystem config writer is not done until `python3 support/scripts/check/check-sibling-smoke.py` exits zero. That requires `ci = true` on the new board, or a sibling `just test-...` recipe named in the test plan.
 
 A long run keeps its decision trail. Skipping the trail takes an explicit waiver from the operator.
 

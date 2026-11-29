@@ -161,13 +161,13 @@ Living work list (what still needs a Pi): [`plan-arch.md` — Physical RPi4 lab]
 
 **QEMU dev substitute:** `just disk-img && just test-workstation` exercises the same REPL stack with virtio (not a substitute for the RPi4 gate).
 
-**Self-hosted CI:** optional workflow [`.github/workflows/hw-serial.yml`](../.github/workflows/hw-serial.yml); see [`ci.md`](../../guide/ops/ci.md#hardware-serial-smoke-phase-47).
+**Self-hosted CI:** optional workflow [`.github/workflows/hw-serial.yml`](../../../.github/workflows/hw-serial.yml); see [`ci.md`](../../guide/ops/ci.md#hardware-serial-smoke-phase-47).
 
 ### Acer Swift X install path
 
 A first boot, from the checkout through Wi-Fi, is [setup.md](../../guide/ops/setup.md).
 
-Board `swift_sfx14_41g` is the one x86 ISO. On the Acer Swift X SFX14-41G (Ryzen 5 5500U) it paints the GOP panel. On any other x86 PC, including the Z97 desk and the Inspiron, it paints the VGA text page. On a UEFI boot of the Z97 that page is not the picture on the motherboard HDMI port. It reuses Microkit `x86_64_generic` and `console-swift.system.template`. Names for this machine and its devices are in [GLOSSARY.md](../GLOSSARY.md#swift-x). The keyboard is the built-in i8042 (ports `0x60` and `0x64`, I/O APIC pin 1, vector 49). The Swift has no COM port and no `serial-driver`. This image has no QEMU model of the panel. Device roles are in [platforms.md](platforms.md#swift-x-devices). `just make-lerux-iso-z97` packs the separate [Gigabyte Z97-D3H](#gigabyte-z97-d3h-install-path) image.
+Board `swift_sfx14_41g` is the one x86 ISO. On the Acer Swift X SFX14-41G (Ryzen 5 5500U) it paints the GOP panel. On any other x86 PC, including the Z97 desk and the Inspiron, it paints the VGA text page. On a UEFI boot of the Z97 that page is not the picture on the motherboard HDMI port. It reuses Microkit `x86_64_generic` and `console-swift.system.template`. Names for this machine and its devices are in [GLOSSARY.md](../../../GLOSSARY.md#swift-x). The keyboard is the built-in i8042 (ports `0x60` and `0x64`, I/O APIC pin 1, vector 49). The Swift has no COM port and no `serial-driver`. This image has no QEMU model of the panel. Device roles are in [platforms.md](platforms.md#swift-x-devices). `just make-lerux-iso-z97` packs the separate [Gigabyte Z97-D3H](#gigabyte-z97-d3h-install-path) image.
 
 **USB ISO** (`just make-lerux-iso-swift` packs `build/swift_sfx14_41g/lerux_swift_sfx14_41g.iso`). Build the image, verify the digest, write the media, and boot. `lerux verify-image` prints `lerux iso --board swift_sfx14_41g --no-build` and the `dd` line after the digest matches. That packs the checked `loader.img`. It does not run `just make-lerux-iso-swift`.
 
@@ -192,7 +192,7 @@ The ISO is UEFI only. Packing needs `xorriso` and `grub-mkimage` (Arch: `sudo pa
 
 ### Gigabyte Z97-D3H install path
 
-Part names for this desk and for QEMU q35 are in [GLOSSARY.md](../GLOSSARY.md). The driver tables are in [platforms.md](platforms.md#x86-device-map).
+Part names for this desk and for QEMU q35 are in [GLOSSARY.md](../../../GLOSSARY.md). The driver tables are in [platforms.md](platforms.md#x86-device-map).
 
 Board `pc_z97_d3h_i217` is the one Z97 image. It reuses Microkit `x86_64_generic` (same kernel as QEMU x86). The system description is the Rust image renderer, not a template file. virtio-pci workstation images will **not** boot this motherboard. QEMU coverage of the VGA menu is `x86_64_generic_console` (`just test-x86-console`, PS/2), which runs `console-shell`, not this image's shell.
 
@@ -293,7 +293,7 @@ This board has no native disk driver. QEMU `workstation-x86` is virtio-pci only.
 
 ### Dell Inspiron N5010 install path
 
-Board `inspiron_n5010` is the VGA-only image for the Dell Inspiron N5010 (Core i5-460M, HM57, BIOS A15). The one ISO from `just make-lerux-iso-swift` also boots this machine: the stub does not see the Swift panel, so it paints this same VGA text page and does not map the AHCI disk. The board image itself reuses Microkit `x86_64_generic` and `console-inspiron.system.template`. The probe is [support/arch-probe/scripts/machines/inspiron-n5010.md](../support/arch-probe/scripts/machines/inspiron-n5010.md). Device roles are in [platforms.md](platforms.md#inspiron-n5010). This image has no QEMU model.
+Board `inspiron_n5010` is the VGA-only image for the Dell Inspiron N5010 (Core i5-460M, HM57, BIOS A15). The one ISO from `just make-lerux-iso-swift` also boots this machine: the stub does not see the Swift panel, so it paints this same VGA text page and does not map the AHCI disk. The board image itself reuses Microkit `x86_64_generic` and `console-inspiron.system.template`. The probe is [support/arch-probe/machines/inspiron-n5010.md](../../../support/arch-probe/machines/inspiron-n5010.md). Device roles are in [platforms.md](platforms.md#inspiron-n5010). This image has no QEMU model.
 
 The 2026-11-14 boot was legacy BIOS with `nomodeset`. The console was the VGA text page, 80 by 25, at `0xb8000`, scanned by the integrated graphics `8086:0046` at `00:02.0`. The log has no `efifb` or `vesafb` line, so this image does not map a GOP buffer. The keyboard is the built-in i8042 at `0x60` and `0x64`, I/O APIC pin 1, vector 49. The probe recorded no IRQ 1 override. There is no serial port and no xHCI controller. The shell is `console-shell`. The page is light gray on black. The sign-on ends at `[root@lerux ~]# `. `1` or `browser` prints `browser unavailable`, and `2` or `maths` is the `lerux-calc` session.
 

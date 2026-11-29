@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-14.
 
-This is the living checklist for the three machines that already have a lerux image. It does not replace the historical phases. Phases 50–60 stay in [`plan-arch.md`](plan-arch.md). The LionsOS rewrite stays in [`plan-lionsos.md`](plan-lionsos.md). The Ladybird engine stays in [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md). The Swift radio sequence stays in [`plan-swift-wifi.md`](../radio/plan-swift-wifi.md).
+This is the living checklist for the three machines that already have a lerux image. It does not replace the historical phases. Phases 50–60 stay in [`plan-arch.md`](plan-arch.md). The LionsOS rewrite stays in [`plan-lionsos.md`](plan-lionsos.md). The Ladybird engine stays in [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md). The Swift radio sequence stays in [`plan-swift-wifi.md`](../radio/plan-swift-wifi.md).
 
 Related: [`plan.md`](plan.md), [`context.md`](../../guide/overview/context.md), [`boards.md`](../../hardware/boards/boards.md), [`platforms.md`](../../hardware/boards/platforms.md), [ADR-009](../../decisions/007-012/009-interactive-surface.md), [ADR-011](../../decisions/007-012/011-lionsos-structures.md), [ADR-012](../../decisions/007-012/012-ordinary-webassembly.md).
 
@@ -83,7 +83,7 @@ Milestone 13 sits after the bar.
 |------|------|
 | Domain language | [`context.md`](../../guide/overview/context.md) |
 | Board install steps | [`boards.md`](../../hardware/boards/boards.md) |
-| Device names | [`platforms.md`](../../hardware/boards/platforms.md), [`../GLOSSARY.md`](../GLOSSARY.md) |
+| Device names | [`platforms.md`](../../hardware/boards/platforms.md), [`../GLOSSARY.md`](../../../GLOSSARY.md) |
 | sDDF shell | `userspace/pds/sddf-app/sddf-shell` (`sddf-shell.elf`) |
 | Desk menu | `userspace/pds/board/console/console-shell` (`console-shell.elf`) |
 | Swift shell | `userspace/pds/sddf-app/sddf-shell` (`sddf-shell.elf`); the command is `setup-wifi` |
@@ -361,7 +361,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 **Status:** not started for the metal browser. Ladybird milestones 1–10 are done (tree, URL, bitmap, DOM, CSS, cold style, layout, paint, web content, request server). Ladybird milestone 11 (navigables) is **done** and is not a metal exit.
 
-**Arch capability.** A browser opens a page: a heading, an image, a link, and a form. Firefox is not the implementation. The engine stays the Rust rewrite shaped like Ladybird, in [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md). Both “milestone 17” headings stay: LionsOS “Remove the old model” and Ladybird “Forms”. This plan’s Milestone 11 is the whole remaining browser track. It does not renumber Ladybird.
+**Arch capability.** A browser opens a page: a heading, an image, a link, and a form. Firefox is not the implementation. The engine stays the Rust rewrite shaped like Ladybird, in [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md). Both “milestone 17” headings stay: LionsOS “Remove the old model” and Ladybird “Forms”. This plan’s Milestone 11 is the whole remaining browser track. It does not renumber Ladybird.
 
 **Boards.** QEMU first (`qemu_virt_aarch64_browser_sddf` and the Ladybird QEMU board). Then the Z97 HDMI path, using the VGA text console until a pixel path exists, then the Swift panel. The GTX 1650 (`01:00.0`, `10de:1f9d`) and the RX 560 stay unused. The Swift panel is the Radeon GOP framebuffer the firmware already handed over (`04:00.0`), not a new display engine. The Pi browser is not this milestone.
 

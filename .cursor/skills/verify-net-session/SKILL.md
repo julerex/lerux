@@ -22,21 +22,21 @@ The check passes. TLC finds 18 distinct states. A dropped link stays without an 
 
 ## Counterexample the check catches
 
-Remove `self.listening = false` from `Stack::connect` in `userspace/pds/sddf-shell/src/net.rs`. The check exits 1.
+Remove `self.listening = false` from `Stack::connect` in `userspace/pds/sddf-app/sddf-shell/src/net.rs`. The check exits 1.
 
 1. An offer installs the address.
 2. `listen` sets `listening`.
 3. `connect` sets `connecting` and leaves `listening` set.
 4. `FlagsExclusive` fails.
 
-The same pair is required in `userspace/pds/sddf-agent/src/net.rs`. Changing `Some(Event::Deconfigured) | None => None` in the shell, the agent, or `sddf-net-client` fails `DeconfiguredStaysBare`. Removing either `if self.served` gate in `HttpNet::poll` fails `OnePage`. Removing the `tx_done` return in hello's `poll_udp_tx` fails `HelloOnce`.
+The same pair is required in `userspace/pds/sddf-app/sddf-agent/src/net.rs`. Changing `Some(Event::Deconfigured) | None => None` in the shell, the agent, or `sddf-net-client` fails `DeconfiguredStaysBare`. Removing either `if self.served` gate in `HttpNet::poll` fails `OnePage`. Removing the `tx_done` return in hello's `poll_udp_tx` fails `HelloOnce`.
 
 `Sockets::Phase` is a separate explicit machine. This check is the flag layer `connect` and `listen` write, including listen followed by connect.
 
 ## Run
 
 ```bash
-support/verify/net-session/check.sh
+support/payload/verify/net/net-session/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -51,10 +51,10 @@ Read every TLC result with `/statechart`. It shows each broken rule as its short
 | --- | --- |
 | Offer and deconfigured | `take_dhcp` in `sddf-shell`, `sddf-agent`, and `sddf-net-client` |
 | Connect and listen | `Stack::connect` and `Stack::listen` in the shell and the agent |
-| One page | `HttpNet::poll` in `userspace/pds/http-server/src/net.rs` |
-| One datagram | `poll_udp_tx` and `is_done` in `userspace/pds/hello/src/net.rs` |
+| One page | `HttpNet::poll` in `userspace/pds/demo/http-server/src/net.rs` |
+| One datagram | `poll_udp_tx` and `is_done` in `userspace/pds/demo/hello/src/net.rs` |
 
-The labels a reader sees are in `support/verify/net-session/view.mjs`. The chart hides the hello datagram and a second drop of a link that is already down. If you change a step the reader can see, update that file so the labels stay in the reader's words.
+The labels a reader sees are in `support/payload/verify/net/net-session/view.mjs`. The chart hides the hello datagram and a second drop of a link that is already down. If you change a step the reader can see, update that file so the labels stay in the reader's words.
 
 ## Sync commit
 

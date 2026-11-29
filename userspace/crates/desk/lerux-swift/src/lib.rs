@@ -6,15 +6,15 @@
 
 #![cfg_attr(not(test), no_std)]
 
-mod radio;
 mod device;
 mod paint;
+mod radio;
 
-pub use radio::{mt7921, mt7921_card, wpa};
-pub(crate) use radio::wifi;
 pub(crate) use device::{bt, nvme, pci};
 pub use paint::dump;
 pub(crate) use paint::{crypto, panel};
+pub(crate) use radio::wifi;
+pub use radio::{mt7921, mt7921_card, wpa};
 
 pub use bt::{
     acknowledge_reset, bring_up as bt_bring_up, fail_line, find_bluetooth_interface,

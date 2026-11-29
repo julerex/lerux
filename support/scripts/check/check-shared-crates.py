@@ -12,7 +12,7 @@ CRATE_TREES = (
 )
 WORKSPACE = ROOT / "Cargo.toml"
 HOST = ROOT / "support" / "scripts" / "host" / "host-check.sh"
-CLIPPY = ROOT / "tools" / "lerux-cli" / "src" / "build" / "compile" / "clippy.rs"
+CLIPPY = ROOT / "tools" / "lerux-cli" / "src" / "make" / "compile" / "clippy.rs"
 
 
 def crate_manifests() -> list[tuple[str, str, Path]]:
@@ -71,8 +71,8 @@ def main() -> int:
             errors.append(
                 f"{prefix}/{manifest.parent.name} package name is {name}"
             )
-        quoted = f'"{prefix}/{name}"'
-        if quoted not in workspace:
+        member = manifest.parent.relative_to(ROOT).as_posix()
+        if f'"{member}"' not in workspace:
             errors.append(f"{name} is not a workspace member")
         if name not in shared:
             errors.append(f"{name} is missing from SHARED_CRATES")

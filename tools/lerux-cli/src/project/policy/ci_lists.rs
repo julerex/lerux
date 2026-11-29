@@ -24,7 +24,8 @@ struct SmokeCensus {
 fn load_census(root: &Path) -> Result<SmokeCensus> {
     let workflow = fs::read_to_string(root.join(".github/workflows/rust.yml"))
         .context("read .github/workflows/rust.yml")?;
-    let ci_doc = fs::read_to_string(root.join("docs/guide/ops/ci.md")).context("read docs/guide/ops/ci.md")?;
+    let ci_doc = fs::read_to_string(root.join("docs/guide/ops/ci.md"))
+        .context("read docs/guide/ops/ci.md")?;
     let boards = load_boards(root)?;
     Ok(SmokeCensus {
         include: smoke_include_boards(&workflow)?,
@@ -216,7 +217,11 @@ fn is_job_header(line: &str) -> bool {
 
 fn ci_doc_smoke_counts(text: &str) -> Result<Vec<usize>> {
     let mut counts = counts_before(text, " parallel matrix jobs", "docs/guide/ops/ci.md")?;
-    counts.extend(counts_after(text, "smoke matrix x", "docs/guide/ops/ci.md")?);
+    counts.extend(counts_after(
+        text,
+        "smoke matrix x",
+        "docs/guide/ops/ci.md",
+    )?);
     Ok(counts)
 }
 
@@ -315,7 +320,8 @@ mod tests {
             ci_doc.contains(&format!("{wrong} parallel matrix jobs")),
             "docs/guide/ops/ci.md fixture did not adjust the smoke count"
         );
-        census.ci_doc_counts = ci_doc_smoke_counts(&ci_doc).expect("parse docs/guide/ops/ci.md fixture");
+        census.ci_doc_counts =
+            ci_doc_smoke_counts(&ci_doc).expect("parse docs/guide/ops/ci.md fixture");
         assert_eq!(census.ci_doc_counts, vec![wrong, include_len]);
         let err = check_census(&census).expect_err("docs/guide/ops/ci.md count mismatch");
         assert_eq!(

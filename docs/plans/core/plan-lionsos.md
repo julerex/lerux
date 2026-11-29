@@ -19,7 +19,7 @@ Last updated: 2026-11-10
 - Guest code stays `#![no_std]` Rust. It includes no C. It does not call musl, lwIP, MicroPython, or the WebAssembly Micro Runtime.
 - Shared structs use `#[repr(C)]`. A host test fails when `size_of` or `offset_of` disagrees with the header. `fs_cmd_t` and `fs_msg_t` are 64 bytes, which the header asserts.
 - Queue indexes use the same acquire and release pairing as the header comments. The producer is the only writer of the tail. The consumer is the only writer of the head. Use that pairing on every new queue, which is the symmetric-multiprocessing branch of the header, including on a single processor.
-- A new guest component discovers its queues from a configuration memory region whose magic and fields match the header (`serial_driver_config_t`, `serial_virt_tx_config_t`, `serial_virt_rx_config_t`, `serial_client_config_t`, and the network, block, and filesystem equivalents). A handwritten `Channel::new` is not the protocol. Milestone 17 stays. It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). `hello` and `serial-driver` remain. The Ladybird-shaped domains stay in [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md).
+- A new guest component discovers its queues from a configuration memory region whose magic and fields match the header (`serial_driver_config_t`, `serial_virt_tx_config_t`, `serial_virt_rx_config_t`, `serial_client_config_t`, and the network, block, and filesystem equivalents). A handwritten `Channel::new` is not the protocol. Milestone 17 stays. It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). `hello` and `serial-driver` remain. The Ladybird-shaped domains stay in [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md).
 - Postcard request types are not added. An old protection domain stays on postcard only until the milestone that replaces it deletes it.
 - Do not modify `deps/workspace/` by hand. Do not vendor the C trees into git.
 - The installed kit is Microkit 2.3.0, seL4 16.0.0, and rust-sel4 `v5.0.0`. Those three pins move together. rust-sel4 5.0.0 is the release that supports this kit. Queue layouts do not depend on the kit version.
@@ -117,7 +117,7 @@ Landed:
 - The postcard `fs-server`, `virtio-blk-driver`, and LERUXFS2 stay.
 - Checked on 2026-10-05: `just check` passed, `just check-pd` passed, and the `just test-fs-sddf` serial log printed `fs-sddf read ok`.
 
-When this milestone landed, the server accepted open, write, and read. Any other command returned `FS_STATUS_INVALID_COMMAND`. Milestone 6 widened that command set. These image rules still hold. Current agent rules are in [AGENTS.md](../AGENTS.md#filesystem-image-qemu_virt_aarch64_fs_sddf).
+When this milestone landed, the server accepted open, write, and read. Any other command returned `FS_STATUS_INVALID_COMMAND`. Milestone 6 widened that command set. These image rules still hold. Current agent rules are in [AGENTS.md](../../../AGENTS.md#filesystem-image-qemu_virt_aarch64_fs_sddf).
 
 - `lerux disk-img` writes a 4 MiB raw image. The guest formats it because the bytes-per-sector field is 0.
 - Flush and barrier return success and do not submit a virtio flush.
@@ -301,7 +301,7 @@ Landed:
 
 **Exit:** Guest code has no `lerux_interface_types` dependency, no `LERUXFS`, and no postcard `SerialClient` or `NetRequest`. `docs/guide/ops/ci.md` lists the new recipes. `just test` is the browser menu on `qemu_virt_aarch64_browser_sddf`. `just test-fs-sddf` is the filesystem smoke. `just check` still lints the host tool.
 
-This milestone stays. Its scope is that postcard guest model. It does not remove the Ladybird-shaped browser domains, and it does not remove the postcard servers [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md) still name (`browser-ui`, `web-content`, `request-server`, `tls-proxy`, `net-server`, `display-server`, `fs-server`). [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md) has its own milestone 17, Forms, and that milestone stays too. The two lists are not the same milestone.
+This milestone stays. Its scope is that postcard guest model. It does not remove the Ladybird-shaped browser domains, and it does not remove the postcard servers [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md) still name (`browser-ui`, `web-content`, `request-server`, `tls-proxy`, `net-server`, `display-server`, `fs-server`). [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md) has its own milestone 17, Forms, and that milestone stays too. The two lists are not the same milestone.
 
 Done.
 
@@ -326,7 +326,7 @@ Landed:
 - `support/config/boards/smoke-expects.toml` expects `pixel 000000ff` on both browser rows. The continuous integration job stays `browser-sddf`. The smoke count stays 53.
 - Checked on 2026-10-21. `just check` passed. `just check-pd` passed. `just test-browser-sddf` printed `title lerux`, `pixel 000000ff`, and `lerux shell ready`.
 
-Part names for these milestones are in [GLOSSARY.md](../GLOSSARY.md). The driver tables are in [platforms.md](../../hardware/boards/platforms.md#x86-device-map).
+Part names for these milestones are in [GLOSSARY.md](../../../GLOSSARY.md). The driver tables are in [platforms.md](../../hardware/boards/platforms.md#x86-device-map).
 
 The x86 guest already has the NS16550, the VGA text console, the keyboard, and the clock. The virtio x86 boards stay. Milestones 19–21 give QEMU q35 a disk and a network interface that the Z97 also has. The new protection domains keep the Microkit names `blk_driver` and `net_driver`. The block virtualiser, the filesystem server, the network virtualisers, the copier, and the shell stay. A 4096-byte transfer is eight 512-byte sectors. A flush reports success and submits no device command. The Ethernet device uses the client address `52:54:00:12:34:56`. Interrupts stay I/O APIC pins. Take every QEMU device property from that binary's `-device <name>,help`.
 

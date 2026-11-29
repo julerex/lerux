@@ -390,7 +390,10 @@ mod tests {
         for name in &names {
             println!("support/config/boards/profiles/{name}.toml");
         }
-        assert!(!names.is_empty(), "support/config/boards/profiles has no profile files");
+        assert!(
+            !names.is_empty(),
+            "support/config/boards/profiles has no profile files"
+        );
         assert_eq!(TRUNK_CHANNEL_EXCEPTIONS.len(), 1);
         let exception = &TRUNK_CHANNEL_EXCEPTIONS[0];
         assert_eq!(exception.profile, "agent");

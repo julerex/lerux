@@ -245,7 +245,7 @@ Each row = interface types + PD + package fragment + smoke.
 
 Packages installable via Phase 55: **edit**, **chat-client**, **http-file-browser**, **backup**, **fetch-client** (≥5).
 
-Heavy GUI browsers and language ecosystems were deferred in phases 50–60. Phases 71–80 shipped a subset HTML/CSS engine and a Grok-shaped agent as PDs ([`plan-interactive.md`](plan-interactive.md)). JavaScript and WebAssembly are approved. The browser is modelled on Ladybird's engine shape and process isolation and rewritten in Rust, not a port of the Ladybird, Chromium, or WebKit C++ sources. Ordinary WebAssembly is [ADR-012](../../decisions/007-012/012-ordinary-webassembly.md). Scripts and page Wasm are [`../lerux-ladybird/PLAN.md`](../lerux-ladybird/PLAN.md). The `LRW1` envelope is [Phase 81](plan.md#phase-81--signed-wasm-runtime) ([ADR-010](../../decisions/007-012/010-program-runtime.md)).
+Heavy GUI browsers and language ecosystems were deferred in phases 50–60. Phases 71–80 shipped a subset HTML/CSS engine and a Grok-shaped agent as PDs ([`plan-interactive.md`](plan-interactive.md)). JavaScript and WebAssembly are approved. The browser is modelled on Ladybird's engine shape and process isolation and rewritten in Rust, not a port of the Ladybird, Chromium, or WebKit C++ sources. Ordinary WebAssembly is [ADR-012](../../decisions/007-012/012-ordinary-webassembly.md). Scripts and page Wasm are [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md). The `LRW1` envelope is [Phase 81](plan.md#phase-81--signed-wasm-runtime) ([ADR-010](../../decisions/007-012/010-program-runtime.md)).
 
 ### Exit
 

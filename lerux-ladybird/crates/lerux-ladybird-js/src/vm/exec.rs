@@ -3,24 +3,29 @@
 //! Arithmetic pops and pushes the operand stack. Bindings live in environment
 //! objects on the mark-and-sweep heap. A call allocates a fresh environment.
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 use crate::{
     error::Error,
     heap::{Data, Heap},
     opcode::{Chunk, Const, Instr, Upvalue},
     value::Value,
+    Host,
 };
 
 const MAX_FRAMES: usize = 64;
 const MAX_STACK: usize = 1024;
 const MAX_STEPS: u32 = 1_000_000;
 
-pub(crate) fn execute(chunks: &[Chunk]) -> Result<Value, Error> {
-    let mut vm = Vm::load(chunks)?;
+pub(crate) fn execute(
+    chunks: &[Chunk],
+    host_names: &[&str],
+    host: &mut dyn Host,
+) -> Result<Value, Error> {
+    let mut vm = Vm::load(chunks, host_names)?;
     vm.start()?;
     loop {
-        match vm.step()? {
+        match vm.step(host)? {
             Control::Continue => {}
             Control::Done(data) => return vm.export(data),
         }
@@ -57,6 +62,7 @@ struct Func {
 
 struct Vm {
     funcs: Vec<Func>,
+    host_names: Vec<String>,
     heap: Heap,
     stack: Vec<Data>,
     frames: Vec<Frame>,
@@ -64,7 +70,7 @@ struct Vm {
 }
 
 impl Vm {
-    fn load(chunks: &[Chunk]) -> Result<Self, Error> {
+    fn load(chunks: &[Chunk], host_names: &[&str]) -> Result<Self, Error> {
         let mut heap = Heap::new();
         let mut funcs = Vec::with_capacity(chunks.len());
         for chunk in chunks {
@@ -72,6 +78,7 @@ impl Vm {
         }
         Ok(Self {
             funcs,
+            host_names: host_names.iter().map(|name| String::from(*name)).collect(),
             heap,
             stack: Vec::new(),
             frames: Vec::new(),
@@ -92,7 +99,7 @@ impl Vm {
         Ok(())
     }
 
-    fn step(&mut self) -> Result<Control, Error> {
+    fn step(&mut self, host: &mut dyn Host) -> Result<Control, Error> {
         self.steps = self.steps.checked_add(1).ok_or(Error::runtime())?;
         if self.steps > MAX_STEPS {
             return Err(Error::runtime());
@@ -100,10 +107,10 @@ impl Vm {
         let Some(instr) = self.next_instr()? else {
             return self.return_undefined();
         };
-        self.dispatch(instr)
+        self.dispatch(instr, host)
     }
 
-    fn dispatch(&mut self, instr: Instr) -> Result<Control, Error> {
+    fn dispatch(&mut self, instr: Instr, host: &mut dyn Host) -> Result<Control, Error> {
         match instr {
             Instr::Const(index) => self.op_const(index)?,
             Instr::Undefined => self.push(Data::Undefined)?,
@@ -122,7 +129,8 @@ impl Vm {
             Instr::Pos => self.unary(pos)?,
             Instr::Jump(target) => self.jump(target)?,
             Instr::JumpIfFalse(target) => self.jump_if_false(target)?,
-            Instr::Call(argc) => self.op_call(argc)?,
+            Instr::Call(argc) => self.op_call(argc, host)?,
+            Instr::Host(index) => self.push(Data::HostFn(index))?,
             Instr::Return => return self.op_return(),
         }
         Ok(Control::Continue)
@@ -166,13 +174,16 @@ impl Vm {
         self.push(value)
     }
 
-    fn op_call(&mut self, argc: u8) -> Result<(), Error> {
+    fn op_call(&mut self, argc: u8, host: &mut dyn Host) -> Result<(), Error> {
         if self.frames.len() >= MAX_FRAMES {
             return Err(Error::runtime());
         }
         let argc = usize::from(argc);
         let callee_at = self.callee_at(argc)?;
         let callee = self.stack_at(callee_at)?;
+        if let Data::HostFn(index) = callee {
+            return self.call_host(index, argc, callee_at, host);
+        }
         let (chunk, parent) = self.function_of(callee)?;
         let (arity, locals) = self.signature(chunk)?;
         self.maybe_gc();
@@ -262,7 +273,7 @@ impl Vm {
             Data::Boolean(bit) => bit,
             Data::Number(number) => number_is_true(number),
             Data::String(index) => self.heap.string_nonempty(index),
-            Data::Object(_) => true,
+            Data::Object(_) | Data::HostFn(_) => true,
         }
     }
 
@@ -300,7 +311,40 @@ impl Vm {
                 let text = self.heap.string(index).ok_or(Error::runtime())?;
                 Ok(Value::String(text.into()))
             }
-            Data::Object(_) => Ok(Value::Object),
+            Data::Object(_) | Data::HostFn(_) => Ok(Value::Object),
+        }
+    }
+
+    fn call_host(
+        &mut self,
+        index: u16,
+        argc: usize,
+        callee_at: usize,
+        host: &mut dyn Host,
+    ) -> Result<(), Error> {
+        let name = self
+            .host_names
+            .get(usize::from(index))
+            .ok_or(Error::runtime())?
+            .clone();
+        let mut values = Vec::with_capacity(argc);
+        for offset in 0..argc {
+            let data = self.stack_at(callee_at + 1 + offset)?;
+            values.push(self.export(data)?);
+        }
+        let value = host.call(&name, &values)?;
+        self.stack.truncate(callee_at);
+        let data = self.import(value)?;
+        self.push(data)
+    }
+
+    fn import(&mut self, value: Value) -> Result<Data, Error> {
+        match value {
+            Value::Undefined => Ok(Data::Undefined),
+            Value::Boolean(bit) => Ok(Data::Boolean(bit)),
+            Value::Number(number) => Ok(Data::Number(number)),
+            Value::String(text) => Ok(Data::String(self.heap.alloc_string(text)?)),
+            Value::Object => Err(Error::runtime()),
         }
     }
 
@@ -388,9 +432,11 @@ impl Vm {
     fn pop_number(&mut self) -> Result<f64, Error> {
         match self.pop()? {
             Data::Number(number) => Ok(number),
-            Data::Undefined | Data::Boolean(_) | Data::String(_) | Data::Object(_) => {
-                Err(Error::runtime())
-            }
+            Data::Undefined
+            | Data::Boolean(_)
+            | Data::String(_)
+            | Data::Object(_)
+            | Data::HostFn(_) => Err(Error::runtime()),
         }
     }
 

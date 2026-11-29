@@ -49,11 +49,15 @@ pub struct ControlPage {
     pub state: u32,
     pub title_len: u32,
     pub title: [u8; TITLE_CAP],
+    /// Non-zero when a classic script failed. The document is still painted.
+    pub script_err: u32,
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
 const _: () = assert!(align_of::<ControlPage>() <= 8);
-const _: () = assert!(size_of::<ControlPage>() == size_of::<u32>() + size_of::<u32>() + TITLE_CAP);
+const _: () = assert!(
+    size_of::<ControlPage>() == size_of::<u32>() + size_of::<u32>() + TITLE_CAP + size_of::<u32>()
+);
 
 /// A zeroed control page. Padding stays zero.
 #[must_use]
@@ -73,6 +77,17 @@ impl ControlPage {
         self.title[..n].copy_from_slice(&bytes[..n]);
         self.title[n..].fill(0);
         self.title_len = u32::try_from(n).unwrap_or(0);
+    }
+
+    /// Record whether a classic script failed. Zero clears a previous error.
+    pub fn set_script_error(&mut self, failed: bool) {
+        self.script_err = u32::from(failed);
+    }
+
+    /// `true` when [`Self::set_script_error`] recorded a failure.
+    #[must_use]
+    pub const fn script_error(self) -> bool {
+        self.script_err != 0
     }
 
     /// The title bytes `title_len` names, clamped to the buffer.

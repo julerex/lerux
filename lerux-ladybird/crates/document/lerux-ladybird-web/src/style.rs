@@ -23,7 +23,7 @@ pub use computed::{Color, ComputedStyle, Display, Edges, Width};
 
 const USER_AGENT_SHEET: &str = "
 html { display: block; color: #000000; background-color: #ffffff; }
-head, title, style { display: none; }
+head, title, style, script { display: none; }
 body { display: block; margin: 8px; color: #000000; background-color: #ffffff; }
 p { display: block; margin: 16px 0; }
 a { display: inline; color: #0000ff; }

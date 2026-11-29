@@ -1,5 +1,5 @@
-//! Modes are doctype, `html`, `head`, `title`, `body`, and `p`.
-//! `title` is raw text. Any other tag is an element with no mode of its own.
+//! Modes are doctype, `html`, `head`, `title`, `body`, `p`, and `script`.
+//! `title` and `script` are raw text. Any other tag is an element with no mode of its own.
 //! An element keeps its `id` and `class` attribute values as written. Every
 //! other attribute is dropped.
 

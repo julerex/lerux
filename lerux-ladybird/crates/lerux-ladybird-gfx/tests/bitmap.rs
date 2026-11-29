@@ -174,6 +174,7 @@ fn control_page_is_zeroed_then_assigned() {
     assert_eq!(offset_of!(ControlPage, state), 0);
     assert_eq!(offset_of!(ControlPage, title_len), 4);
     assert_eq!(offset_of!(ControlPage, title), 8);
+    assert_eq!(offset_of!(ControlPage, script_err), 8 + 64);
     assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
     assert!(align_of::<ControlPage>() <= 8);
 

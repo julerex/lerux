@@ -122,6 +122,9 @@ extern "C" fn worker() {
             continue;
         };
         let pixel = sampled_line();
+        if control_page().script_error() {
+            emit(b"script err\n");
+        }
         say_title(&title);
         if gpu::present().is_err() {
             return;

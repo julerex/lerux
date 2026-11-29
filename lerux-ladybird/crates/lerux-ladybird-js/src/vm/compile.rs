@@ -8,10 +8,10 @@ use crate::{
     opcode::{Chunk, Const, Instr, Upvalue},
 };
 
-pub(crate) fn program(body: &[Stmt]) -> Result<Vec<Chunk>, Error> {
+pub(crate) fn program(body: &[Stmt], hosts: &[&str]) -> Result<Vec<Chunk>, Error> {
     let mut chunks = Vec::new();
     chunks.push(Chunk::placeholder());
-    let chunk = compile_script(body, &mut chunks)?;
+    let chunk = compile_script(body, &mut chunks, hosts)?;
     let Some(slot) = chunks.first_mut() else {
         return Err(Error::syntax());
     };
@@ -19,8 +19,8 @@ pub(crate) fn program(body: &[Stmt]) -> Result<Vec<Chunk>, Error> {
     Ok(chunks)
 }
 
-fn compile_script(body: &[Stmt], chunks: &mut Vec<Chunk>) -> Result<Chunk, Error> {
-    let mut cx = Cx::new(Vec::new());
+fn compile_script(body: &[Stmt], chunks: &mut Vec<Chunk>, hosts: &[&str]) -> Result<Chunk, Error> {
+    let mut cx = Cx::new(Vec::new(), hosts);
     cx.items(body, chunks, true)?;
     cx.implicit_return()?;
     Ok(cx.finish(0))
@@ -29,11 +29,12 @@ fn compile_script(body: &[Stmt], chunks: &mut Vec<Chunk>) -> Result<Chunk, Error
 fn compile_child(
     chunks: &mut Vec<Chunk>,
     parent: &[Name],
+    hosts: &[String],
     fun: &FunctionStmt,
 ) -> Result<u16, Error> {
     let index = u16::try_from(chunks.len()).map_err(|_| Error::syntax())?;
     chunks.push(Chunk::placeholder());
-    let chunk = compile_function(chunks, parent, fun)?;
+    let chunk = compile_function(chunks, parent, hosts, fun)?;
     let Some(slot) = chunks.get_mut(usize::from(index)) else {
         return Err(Error::syntax());
     };
@@ -44,9 +45,10 @@ fn compile_child(
 fn compile_function(
     chunks: &mut Vec<Chunk>,
     parent: &[Name],
+    hosts: &[String],
     fun: &FunctionStmt,
 ) -> Result<Chunk, Error> {
-    let mut cx = Cx::new(child_names(parent)?);
+    let mut cx = Cx::new(child_names(parent)?, hosts);
     let arity = u8::try_from(fun.params.len()).map_err(|_| Error::syntax())?;
     for param in &fun.params {
         cx.declare(param, true)?;
@@ -86,6 +88,7 @@ impl Name {
 
 struct Cx {
     names: Vec<Name>,
+    hosts: Vec<String>,
     scope: u16,
     next_local: u16,
     code: Vec<Instr>,
@@ -94,9 +97,13 @@ struct Cx {
 }
 
 impl Cx {
-    fn new(names: Vec<Name>) -> Self {
+    fn new(names: Vec<Name>, hosts: &[impl AsRef<str>]) -> Self {
         Self {
             names,
+            hosts: hosts
+                .iter()
+                .map(|name| String::from(name.as_ref()))
+                .collect(),
             scope: 1,
             next_local: 0,
             code: Vec::new(),
@@ -185,7 +192,7 @@ impl Cx {
     }
 
     fn emit_function(&mut self, fun: &FunctionStmt, chunks: &mut Vec<Chunk>) -> Result<(), Error> {
-        let index = compile_child(chunks, &self.names, fun)?;
+        let index = compile_child(chunks, &self.names, &self.hosts, fun)?;
         self.emit_const(Const::Function(index))?;
         let slot = self.local_slot(&fun.name)?;
         self.emit(Instr::Store(slot))?;
@@ -286,10 +293,17 @@ impl Cx {
     }
 
     fn load_name(&mut self, text: &str) -> Result<(), Error> {
-        match self.resolve(text)? {
-            Place::Local(slot) => self.emit(Instr::Load(slot)),
-            Place::Up(index) => self.emit(Instr::LoadUp(index)),
+        if let Ok(place) = self.resolve(text) {
+            return match place {
+                Place::Local(slot) => self.emit(Instr::Load(slot)),
+                Place::Up(index) => self.emit(Instr::LoadUp(index)),
+            };
         }
+        let Some(index) = self.hosts.iter().position(|name| name == text) else {
+            return Err(Error::syntax());
+        };
+        let index = u16::try_from(index).map_err(|_| Error::syntax())?;
+        self.emit(Instr::Host(index))
     }
 
     fn implicit_return(&mut self) -> Result<(), Error> {
@@ -414,6 +428,7 @@ impl Cx {
             | Instr::Neg
             | Instr::Pos
             | Instr::Call(_)
+            | Instr::Host(_)
             | Instr::Return => return Err(Error::syntax()),
         }
         Ok(())

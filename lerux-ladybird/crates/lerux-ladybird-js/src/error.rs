@@ -13,11 +13,13 @@ pub struct Error {
 }
 
 impl Error {
-    pub(crate) const fn syntax() -> Self {
+    #[must_use]
+    pub const fn syntax() -> Self {
         Self { kind: Kind::Syntax }
     }
 
-    pub(crate) const fn runtime() -> Self {
+    #[must_use]
+    pub const fn runtime() -> Self {
         Self {
             kind: Kind::Runtime,
         }

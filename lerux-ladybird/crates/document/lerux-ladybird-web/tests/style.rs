@@ -55,6 +55,10 @@ fn author_class_rule_overrides_the_user_agent_color() {
 fn head_and_title_compute_display_none() {
     assert_eq!(style_of(FIXTURE, "", "head").display(), Display::None);
     assert_eq!(style_of(FIXTURE, "", "title").display(), Display::None);
+    assert_eq!(
+        style_of("<script>hook(1);</script>", "", "script").display(),
+        Display::None
+    );
     assert_eq!(style_of(FIXTURE, "", "html").display(), Display::Block);
 }
 

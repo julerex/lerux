@@ -137,7 +137,12 @@ fn let_in_the_temporal_dead_zone_is_not_a_host_call() {
         called: bool,
     }
     impl Host for Calls {
-        fn call(&mut self, _name: &str, _args: &[Value]) -> Result<Value, Error> {
+        fn call(
+            &mut self,
+            _this: Option<u32>,
+            _name: &str,
+            _args: &[Value],
+        ) -> Result<Value, Error> {
             self.called = true;
             Ok(Value::Number(1.0))
         }

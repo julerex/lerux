@@ -145,6 +145,7 @@ pub struct LineBox<'d> {
     text: &'d str,
     rect: Rect,
     color: Color,
+    element: Option<usize>,
 }
 
 impl<'d> LineBox<'d> {
@@ -162,12 +163,19 @@ impl<'d> LineBox<'d> {
     pub fn color(&self) -> Color {
         self.color
     }
+
+    /// Element that generated this line, when the line came from an inline element.
+    #[must_use]
+    pub const fn element(&self) -> Option<usize> {
+        self.element
+    }
 }
 
 #[derive(Clone, Copy)]
 struct ColoredText<'d> {
     text: &'d str,
     color: Color,
+    element: Option<usize>,
 }
 
 enum Piece<'s, 'd> {
@@ -199,7 +207,7 @@ fn layout_contents<'s, 'd>(
     color: Color,
     images: &[(usize, i32, i32)],
 ) -> (Vec<LayoutBox<'s, 'd>>, i32) {
-    let pieces = pieces(nodes, color);
+    let pieces = pieces(nodes, color, None);
     if pieces.iter().any(Piece::is_block) {
         place_blocks(
             &block_flows(&pieces),
@@ -213,9 +221,13 @@ fn layout_contents<'s, 'd>(
     }
 }
 
-fn pieces<'s, 'd>(nodes: &'s [StyledNode<'d>], color: Color) -> Vec<Piece<'s, 'd>> {
+fn pieces<'s, 'd>(
+    nodes: &'s [StyledNode<'d>],
+    color: Color,
+    owner: Option<usize>,
+) -> Vec<Piece<'s, 'd>> {
     let mut pieces = Vec::new();
-    collect_pieces(nodes, &mut pieces, color);
+    collect_pieces(nodes, &mut pieces, color, owner);
     pieces
 }
 
@@ -223,12 +235,14 @@ fn collect_pieces<'s, 'd>(
     nodes: &'s [StyledNode<'d>],
     pieces: &mut Vec<Piece<'s, 'd>>,
     color: Color,
+    owner: Option<usize>,
 ) {
     for node in nodes {
         match node {
             StyledNode::Text(text) => pieces.push(Piece::Text(ColoredText {
                 text: text.data(),
                 color,
+                element: owner,
             })),
             StyledNode::Element(element) => push_element(element, pieces),
         }
@@ -239,7 +253,12 @@ fn push_element<'s, 'd>(element: &'s StyledElement<'d>, pieces: &mut Vec<Piece<'
     match element.style().display() {
         Display::None => {}
         Display::Block => pieces.push(Piece::Block(element)),
-        Display::Inline => collect_pieces(element.children(), pieces, element.style().color()),
+        Display::Inline => collect_pieces(
+            element.children(),
+            pieces,
+            element.style().color(),
+            Some(element.element().index()),
+        ),
     }
 }
 
@@ -446,6 +465,7 @@ fn layout_lines<'s, 'd>(
     for text in texts {
         let width = text_width(text.text);
         children.push(LayoutBox::Line(LineBox {
+            element: text.element,
             text: text.text,
             rect: Rect::new(cursor, y, width, GLYPH_HEIGHT),
             color: text.color,

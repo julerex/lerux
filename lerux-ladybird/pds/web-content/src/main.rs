@@ -28,8 +28,8 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, BITMAP_VADDR, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES,
-    WEB_CONTENT_PAINT_CHANNEL,
+    Bitmap, ControlPage, BITMAP_VADDR, CMD_KEY, CMD_NAVIGATE, CONTROL_STATE_PAINTED, CONTROL_VADDR,
+    FRAME_BYTES, WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL,
 };
 use lerux_ladybird_http::{
     RequestPage, BODY_CAP, BODY_VADDR, REQUEST_STATE_ASK, REQUEST_STATE_OK, REQUEST_VADDR,
@@ -50,6 +50,7 @@ const STACK_SIZE: usize = 0x1_0000;
 const PAINT_CH: usize = WEB_CONTENT_PAINT_CHANNEL as usize;
 const REQUEST_CH: usize = WEB_CONTENT_REQUEST_CHANNEL as usize;
 const IMAGE_CH: usize = WEB_CONTENT_IMAGE_CHANNEL as usize;
+const KEY_CH: usize = WEB_CONTENT_KEY_CHANNEL as usize;
 
 #[repr(C, align(16))]
 struct Stack([u8; STACK_SIZE]);
@@ -85,6 +86,7 @@ impl Handler for HandlerImpl {
         recv(channels, REQUEST_CH);
         recv(channels, PAINT_CH);
         recv(channels, IMAGE_CH);
+        recv(channels, KEY_CH);
         Ok(())
     }
 }
@@ -98,6 +100,44 @@ extern "C" fn worker() {
         }
         queue.enqueue(page.document());
         drain(&mut page, &mut queue);
+    }
+    loop {
+        microkit_cothread_wait_on_channel(KEY_CH);
+        fence(Ordering::Acquire);
+        on_command(&mut page, &mut queue);
+    }
+}
+
+fn on_command(page: &mut Page, queue: &mut TaskQueue) {
+    let (cmd, bytes) = {
+        let control = control_page();
+        let cmd = control.cmd;
+        let bytes = control.command_bytes().to_vec();
+        control.cmd = 0;
+        (cmd, bytes)
+    };
+    if cmd == CMD_NAVIGATE {
+        let Ok(text) = core::str::from_utf8(&bytes) else {
+            return;
+        };
+        if prepare(page, text) {
+            queue.enqueue(page.document());
+            drain(page, queue);
+        }
+        return;
+    }
+    if cmd == CMD_KEY {
+        let Some(&byte) = bytes.first() else {
+            return;
+        };
+        if byte == b'\t' {
+            page.focus_tab();
+            return;
+        }
+        if (byte == b'\r' || byte == b'\n') && page.activate(fetch) {
+            queue.enqueue(page.document());
+            drain(page, queue);
+        }
     }
 }
 
@@ -196,6 +236,7 @@ fn publish(title: &[u8], failed: bool) {
     let page = control_page();
     page.set_title(title);
     page.set_script_error(failed);
+    page.bump_paint();
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;
     Channel::new(PAINT_CH).notify();

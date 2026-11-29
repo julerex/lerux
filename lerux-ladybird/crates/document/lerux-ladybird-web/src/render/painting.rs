@@ -52,6 +52,7 @@ pub struct PaintableText<'d> {
     text: &'d str,
     rect: Rect,
     color: BitmapColor,
+    element: Option<usize>,
 }
 
 /// The front-most paintable that contains a point.
@@ -145,6 +146,12 @@ impl<'d> PaintableText<'d> {
     pub fn rect(&self) -> Rect {
         self.rect
     }
+
+    /// Inline element that generated this line.
+    #[must_use]
+    pub const fn element_index(&self) -> Option<usize> {
+        self.element
+    }
 }
 
 fn paintables_for<'s, 'd>(boxes: &[LayoutBox<'s, 'd>]) -> Vec<Paintable<'s, 'd>> {
@@ -192,6 +199,7 @@ fn push_line<'d>(paintables: &mut Vec<Paintable<'_, 'd>>, line: &LineBox<'d>) {
         text: line.text(),
         rect: line.rect(),
         color: bitmap_color(line.color()),
+        element: line.element(),
     }));
 }
 

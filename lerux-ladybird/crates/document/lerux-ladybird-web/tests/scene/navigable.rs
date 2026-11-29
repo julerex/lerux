@@ -155,3 +155,22 @@ fn a_failed_iframe_keeps_the_parent() {
     assert_eq!(page.document().title_text(), "kept");
     assert_eq!(page.url().expect("url").path(), "/kept.html");
 }
+
+#[test]
+fn enter_on_the_focused_link_loads_that_document() {
+    let mut page = Page::new();
+    let loaded = page.navigate(url("https://host:8443/link.html"), |next| {
+        match next.path() {
+            "/link.html" => Some("<title>link</title><p><a href=\"/child.html\">x</a></p>".into()),
+            "/child.html" => Some("<title>child</title><p>x</p>".into()),
+            _ => None,
+        }
+    });
+    assert!(loaded);
+    assert!(page.focus_tab());
+    assert!(page.activate(|next| {
+        (next.path() == "/child.html").then(|| "<title>child</title><p>x</p>".into())
+    }));
+    assert_eq!(page.document().title_text(), "child");
+    assert_eq!(page.url().expect("url").path(), "/child.html");
+}

@@ -14,7 +14,8 @@ use sel4_microkit::Channel;
 
 use lerux_cothread::microkit_cothread_wait_on_channel;
 use lerux_ladybird_gfx::{
-    BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH,
+    glyph, Bitmap, Color, ADDRESS_BYTES, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, FRAME_BYTES,
+    FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT,
 };
 use lerux_sddf::{
     gpu_dequeue_resp, gpu_enqueue_req, gpu_formats_t, gpu_image, gpu_queue_handle_t,
@@ -27,7 +28,8 @@ const GPU_CH: usize = BROWSER_UI_GPU_CHANNEL as usize;
 const RESOURCE_ID: u32 = 1;
 
 const _: () = assert!(FRAME_BYTES == 0x1_4000);
-const _: () = assert!(gpu_image::GPU_CLIENT_DATA_SIZE == 0x1_4000);
+const _: () = assert!(SCANOUT_BYTES == 0x1_9000);
+const _: () = assert!(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD == 0x1_9000);
 
 struct QueueCell(UnsafeCell<MaybeUninit<gpu_queue_handle_t>>);
 
@@ -57,10 +59,11 @@ pub fn install() {
     }
 }
 
-pub fn present() -> Result<(), ()> {
+pub fn present(address: &[u8]) -> Result<(), ()> {
     let rect = frame_rect();
     request_display()?;
     copy_frame();
+    paint_address(address);
     if !FRAMED.load(Ordering::Relaxed) {
         create_frame(rect)?;
         FRAMED.store(true, Ordering::Relaxed);
@@ -73,7 +76,7 @@ fn frame_rect() -> gpu_rect_t {
         x: 0,
         y: 0,
         width: FRAME_WIDTH,
-        height: FRAME_HEIGHT,
+        height: SCANOUT_HEIGHT,
     }
 }
 
@@ -92,7 +95,7 @@ fn create_frame(rect: gpu_rect_t) -> Result<(), ()> {
         format: gpu_formats_t::GPU_FORMAT_B8G8R8A8_UNORM,
     };
     submit(created)?;
-    let mem_size = u32::try_from(FRAME_BYTES).map_err(|_| ())?;
+    let mem_size = u32::try_from(SCANOUT_BYTES).map_err(|_| ())?;
     let mut attached = gpu_req_new(gpu_req_code_t::GPU_REQ_RESOURCE_ATTACH_BACKING, next_id());
     attached.payload.resource_attach_backing = gpu_req_resource_attach_backing_t {
         resource_id: RESOURCE_ID,
@@ -126,14 +129,50 @@ fn transfer_frame(rect: gpu_rect_t) -> Result<(), ()> {
 }
 
 fn copy_frame() {
-    // SAFETY: both regions are mapped in this domain for `FRAME_BYTES` bytes.
-    // The display-info response has already returned, so offset 0 is free.
+    // SAFETY: the page bitmap is `FRAME_BYTES`. The client buffer is the page
+    // plus the address line. The display-info response has already returned.
+    // The page lands below that line.
     unsafe {
         core::ptr::copy_nonoverlapping(
             BITMAP_VADDR as *const u8,
-            gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8,
+            (gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8).wrapping_add(ADDRESS_BYTES),
             FRAME_BYTES,
         );
+    }
+}
+
+fn paint_address(text: &[u8]) {
+    let bytes = unsafe {
+        core::slice::from_raw_parts_mut(
+            gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8,
+            SCANOUT_BYTES,
+        )
+    };
+    let Some(mut bitmap) = Bitmap::new(bytes, FRAME_WIDTH, SCANOUT_HEIGHT) else {
+        return;
+    };
+    let bar = Color {
+        b: 0x60,
+        g: 0x30,
+        r: 0x10,
+        a: 0xff,
+    };
+    let width = i32::try_from(FRAME_WIDTH).unwrap_or(0);
+    let rows = i32::try_from(lerux_ladybird_gfx::ADDRESS_ROWS).unwrap_or(0);
+    for y in 0..rows {
+        for x in 0..width {
+            bitmap.set_pixel(x, y, bar);
+        }
+    }
+    let mut cursor = 4;
+    for &byte in text {
+        if let Some(glyph) = glyph(byte as char) {
+            glyph.paint(&mut bitmap, cursor, 4, Color::WHITE);
+        }
+        cursor += 8;
+        if cursor > width - 8 {
+            break;
+        }
     }
 }
 

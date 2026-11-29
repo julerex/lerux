@@ -367,3 +367,20 @@ fn whitespace_under_an_unknown_element_follows_the_open_mode() {
     let in_body = Document::parse("<body><div>\n</div></body>");
     assert_eq!(text_child(&element(&in_body, "div")), "\n");
 }
+
+#[test]
+fn parent_text_content_hides_the_old_child() {
+    let mut document = Document::parse(
+        "<div id=box><p id=old>gone</p><title>ghost</title></div><title>live</title>",
+    );
+    let parent = document.element_index_by_id("box").expect("box");
+    let old = document.element_index_by_id("old").expect("old");
+    assert_eq!(document.title_text(), "ghost");
+    assert!(document.set_text_content(parent, "now"));
+    assert_eq!(document.text_content(parent).as_deref(), Some("now"));
+    assert!(document.element_index_by_id("old").is_none());
+    assert!(!document.set_text_content(old, "mutated"));
+    assert_eq!(document.title_text(), "live");
+    assert!(document.set_title_text("next"));
+    assert_eq!(document.title_text(), "next");
+}

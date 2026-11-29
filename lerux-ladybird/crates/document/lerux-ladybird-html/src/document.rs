@@ -142,11 +142,22 @@ impl Document {
     }
 
     /// Index of the element whose `id` attribute equals `id`.
+    ///
+    /// A node that [`Self::set_text_content`] unlinked is not found.
     #[must_use]
     pub fn element_index_by_id(&self, id: &str) -> Option<usize> {
-        self.nodes.iter().position(|node| {
-            matches!(&node.data, NodeData::Element { id: Some(found), .. } if found.as_ref() == id)
-        })
+        let mut index = 0;
+        while index < self.nodes.len() {
+            let matches_id = matches!(
+                &self.nodes[index].data,
+                NodeData::Element { id: Some(found), .. } if found.as_ref() == id
+            );
+            if matches_id && self.is_attached(NodeId(index)) {
+                return Some(index);
+            }
+            index += 1;
+        }
+        None
     }
 
     /// Concatenated text children of the element at `index`.
@@ -165,7 +176,14 @@ impl Document {
     }
 
     /// Replace the text children of the element at `index`.
+    ///
+    /// The previous children stay in the arena so existing indexes do not move,
+    /// but they are no longer linked. A later lookup or title update skips them.
+    /// A write to an unlinked index does nothing.
     pub fn set_text_content(&mut self, index: usize, text: &str) -> bool {
+        if !self.is_attached(NodeId(index)) {
+            return false;
+        }
         if !matches!(
             self.nodes.get(index).map(|node| &node.data),
             Some(NodeData::Element { .. })
@@ -192,14 +210,60 @@ impl Document {
         true
     }
 
-    /// Replace the text of the first `title` element.
+    /// Replace the text of the first linked `title` element.
     pub fn set_title_text(&mut self, text: &str) -> bool {
-        let Some(index) = self.nodes.iter().position(
-            |node| matches!(&node.data, NodeData::Element { tag, .. } if tag.name() == "title"),
-        ) else {
+        let mut index = 0;
+        let found = loop {
+            if index >= self.nodes.len() {
+                break None;
+            }
+            let is_title = matches!(
+                &self.nodes[index].data,
+                NodeData::Element { tag, .. } if tag.name() == "title"
+            );
+            if is_title && self.is_attached(NodeId(index)) {
+                break Some(index);
+            }
+            index += 1;
+        };
+        let Some(index) = found else {
             return false;
         };
         self.set_text_content(index, text)
+    }
+
+    /// `true` when `id` is still reachable from the document.
+    ///
+    /// Unlinking a child leaves its record in the arena. The parent link still
+    /// names the old parent, and that parent no longer lists the child.
+    fn is_attached(&self, mut id: NodeId) -> bool {
+        let mut guard = self.nodes.len();
+        loop {
+            if guard == 0 {
+                return false;
+            }
+            guard -= 1;
+            let Some(node) = self.nodes.get(id.0) else {
+                return false;
+            };
+            match node.parent {
+                ParentLink::Document => {
+                    return self.children.iter().any(|child| child.0 == id.0);
+                }
+                ParentLink::Node(parent) => {
+                    let Some(parent_node) = self.nodes.get(parent.0) else {
+                        return false;
+                    };
+                    let NodeData::Element { children, .. } = &parent_node.data else {
+                        return false;
+                    };
+                    if !children.iter().any(|child| child.0 == id.0) {
+                        return false;
+                    }
+                    id = parent;
+                }
+            }
+        }
     }
 
     /// Text of the first `title` element in tree order.

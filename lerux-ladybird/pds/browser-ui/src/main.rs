@@ -196,10 +196,8 @@ fn on_key(byte: u8) {
                     navigate_len = line.len.min(CMD_CAP);
                     navigate[..navigate_len].copy_from_slice(&line.bytes[..navigate_len]);
                 }
-                0x7f | 0x08 => {
-                    if line.len > 0 {
-                        line.len -= 1;
-                    }
+                0x7f | 0x08 if line.len > 0 => {
+                    line.len -= 1;
                 }
                 b'\t' => {
                     line.focused = false;

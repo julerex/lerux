@@ -302,7 +302,15 @@ mod tests {
         }
     }
 
+    fn assert_client_data_size(xml: &str) {
+        assert!(xml.contains(&format!(
+            "name=\"gpu_client_data\" size=\"{}\"",
+            hex_group(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD)
+        )));
+    }
+
     fn assert_graphics_regions(xml: &str) {
+        assert_client_data_size(xml);
         for (region, addr) in [
             ("gpu_driver_events", gpu_image::GPU_DRIVER_EVENTS_VADDR),
             ("gpu_driver_req", gpu_image::GPU_DRIVER_REQ_VADDR),
@@ -313,12 +321,6 @@ mod tests {
             ("gpu_client_resp", gpu_image::GPU_CLIENT_RESP_VADDR),
             ("gpu_client_data", gpu_image::GPU_CLIENT_DATA_VADDR),
         ] {
-            if region == "gpu_client_data" {
-                assert!(xml.contains(&format!(
-                    "name=\"gpu_client_data\" size=\"{}\"",
-                    hex_group(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD)
-                )));
-            }
             assert!(xml.contains(&format!("name=\"{region}\"")), "{region}");
             assert!(
                 xml.contains(&format!("mr=\"{region}\" vaddr=\"{}\"", hex_group(addr))),

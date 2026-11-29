@@ -1,9 +1,9 @@
 use core::ptr;
 
 use lerux_machine::{
-    msi_data, port_may_start, task_file_recovery, transfer_done, AhciMap, AtaModel, Claimed,
-    PortStep, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET, MSI_ADDRESS,
-    TFD_ERR,
+    msi_data, port_may_issue, task_file_recovery, transfer_done, unfinished_recovery, AhciMap,
+    AtaModel, Claimed, PortStep, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET,
+    MSI_ADDRESS, TFD_ERR,
 };
 #[cfg(not(feature = "board-x86_64_generic_fetch_native"))]
 use sel4::with_ipc_buffer_mut;
@@ -523,9 +523,10 @@ fn identify_device(
 }
 
 fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<(), ()> {
-    // A stopped port with BSY or DRQ set needs a COMRESET. Starting it hangs the next read.
+    // A stopped port with BSY, DRQ, or an outstanding slot must not be started.
+    // The slot bit survives clearing ST, so a start would issue that command again.
     if read_u32(abar, PX_CMD) & (1 << 15) == 0
-        && (!port_may_start(read_u32(abar, PX_TFD)) || !start_port(abar))
+        && (!port_may_issue(read_u32(abar, PX_CI), read_u32(abar, PX_TFD)) || !start_port(abar))
     {
         return Err(());
     }
@@ -545,14 +546,19 @@ fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<
 }
 
 fn recover_unfinished(abar: usize) {
-    // A timeout, `BSY` still set, or `ERR` all stop the port and clear
-    // `PxSERR`, `PxIS`, and the global `IS`. `Start` runs only when `BSY`
-    // and `DRQ` are clear. A stuck `BSY` or `DRQ` needs a COMRESET.
-    recover_task_file(abar, read_u32(abar, PX_TFD));
+    let ci = read_u32(abar, PX_CI);
+    let tfd = read_u32(abar, PX_TFD);
+    // A timeout still has the slot bit set. Stopping the port does not clear
+    // it, so this recovery does not start the port.
+    apply_recovery(abar, unfinished_recovery(ci, tfd));
 }
 
 fn recover_task_file(abar: usize, tfd: u32) {
-    for step in task_file_recovery(tfd) {
+    apply_recovery(abar, task_file_recovery(tfd));
+}
+
+fn apply_recovery(abar: usize, steps: &[PortStep]) {
+    for step in steps {
         match step {
             PortStep::Stop => stop_port(abar),
             PortStep::ClearSerr => write_u32(abar, PX_SERR, read_u32(abar, PX_SERR)),

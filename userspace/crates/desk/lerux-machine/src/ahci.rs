@@ -239,6 +239,61 @@ pub struct AhciMap {
 const ABAR_PADDR: SpelledAddr = SpelledAddr::new("0xfed8_0000");
 const DMA_PADDR: SpelledAddr = SpelledAddr::new("0x6400_0000");
 
+/// `PxTFD` status bit 0. The device sets it when it aborts a command.
+pub const TFD_ERR: u32 = 1;
+/// `PxTFD` status bit 3. The device still owns the data register.
+pub(crate) const TFD_DRQ: u32 = 1 << 3;
+/// `PxTFD` status bit 7. The device has not finished the command.
+pub(crate) const TFD_BSY: u32 = 1 << 7;
+/// `PxIS` bit 30. The controller sets it when `PxTFD.ERR` is set.
+#[cfg(test)]
+pub(crate) const PXIS_TFES: u32 = 1 << 30;
+
+/// One step of the AHCI 1.3.1 section 6.2.2 recovery after `PxTFD.ERR`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortStep {
+    /// Clear `PxCMD.ST` and `PxCMD.FRE`, then wait until the engine is idle.
+    Stop,
+    /// `PxSERR` is write-1-to-clear. A set bit stays until software writes it.
+    ClearSerr,
+    /// `PxIS` is write-1-to-clear. This includes `TFES`.
+    ClearIs,
+    /// The global interrupt register is write-1-to-clear, one bit per port.
+    ClearGlobalIs,
+    /// Set `PxCMD.ST` so the controller can fetch the next command.
+    Start,
+}
+
+const IDLE_RECOVERY: &[PortStep] = &[
+    PortStep::Stop,
+    PortStep::ClearSerr,
+    PortStep::ClearIs,
+    PortStep::ClearGlobalIs,
+    PortStep::Start,
+];
+
+const BUSY_RECOVERY: &[PortStep] = &[
+    PortStep::Stop,
+    PortStep::ClearSerr,
+    PortStep::ClearIs,
+    PortStep::ClearGlobalIs,
+];
+
+/// Recovery after a task-file error.
+///
+/// `PxTFD` is not write-1-to-clear. The device clears `ERR` on a later command.
+/// Software stops the port, clears `PxSERR` and `PxIS`, and starts the port
+/// again only when `BSY` and `DRQ` are both clear. A set `BSY` or `DRQ` needs
+/// a COMRESET, which this sequence does not issue.
+#[must_use]
+pub const fn task_file_recovery(tfd: u32) -> &'static [PortStep] {
+    if tfd & (TFD_BSY | TFD_DRQ) == 0 {
+        IDLE_RECOVERY
+    } else {
+        BUSY_RECOVERY
+    }
+}
+
 #[must_use]
 pub const fn ahci_map() -> AhciMap {
     AhciMap {
@@ -258,6 +313,77 @@ pub const fn ahci_map() -> AhciMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aborted_smart_clears_tfes_and_restarts() {
+        let mut port = FakePort {
+            cmd: 1 | (1 << 15),
+            tfd: 0x0451,
+            is: PXIS_TFES,
+            serr: 0x0400_0000,
+            global_is: 1,
+        };
+        port.apply(task_file_recovery(port.tfd));
+        assert_eq!(port.is & PXIS_TFES, 0);
+        assert_eq!(port.serr, 0);
+        assert_eq!(port.global_is, 0);
+        assert_ne!(port.cmd & 1, 0);
+        assert_ne!(port.cmd & (1 << 15), 0);
+        assert_eq!(port.tfd & TFD_ERR, TFD_ERR);
+    }
+
+    #[test]
+    fn busy_task_file_error_does_not_restart() {
+        for tfd in [TFD_ERR | TFD_BSY, TFD_ERR | TFD_DRQ] {
+            let steps = task_file_recovery(tfd);
+            assert!(steps.contains(&PortStep::Stop));
+            assert!(steps.contains(&PortStep::ClearSerr));
+            assert!(steps.contains(&PortStep::ClearIs));
+            assert!(steps.contains(&PortStep::ClearGlobalIs));
+            assert!(!steps.contains(&PortStep::Start));
+        }
+    }
+
+    #[test]
+    fn recovery_stops_before_it_clears() {
+        let steps = task_file_recovery(TFD_ERR);
+        let stop = steps
+            .iter()
+            .position(|step| *step == PortStep::Stop)
+            .expect("stop");
+        let clear = steps
+            .iter()
+            .position(|step| *step == PortStep::ClearIs)
+            .expect("clear");
+        let start = steps
+            .iter()
+            .position(|step| *step == PortStep::Start)
+            .expect("start");
+        assert!(stop < clear);
+        assert!(clear < start);
+    }
+
+    struct FakePort {
+        cmd: u32,
+        tfd: u32,
+        is: u32,
+        serr: u32,
+        global_is: u32,
+    }
+
+    impl FakePort {
+        fn apply(&mut self, steps: &[PortStep]) {
+            for step in steps {
+                match step {
+                    PortStep::Stop => self.cmd &= !(1 | (1 << 4) | (1 << 14) | (1 << 15)),
+                    PortStep::ClearSerr => self.serr = 0,
+                    PortStep::ClearIs => self.is = 0,
+                    PortStep::ClearGlobalIs => self.global_is = 0,
+                    PortStep::Start => self.cmd |= 1 | (1 << 15),
+                }
+            }
+        }
+    }
 
     #[test]
     fn ich9_vendor_device_id() {

@@ -1,8 +1,8 @@
 use core::ptr;
 
 use lerux_machine::{
-    msi_data, AhciMap, AtaModel, Claimed, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES,
-    ATA_MODEL_OFFSET, MSI_ADDRESS,
+    msi_data, task_file_recovery, AhciMap, AtaModel, Claimed, PortStep, Unclaimed,
+    AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET, MSI_ADDRESS, TFD_ERR,
 };
 #[cfg(not(feature = "board-x86_64_generic_fetch_native"))]
 use sel4::with_ipc_buffer_mut;
@@ -134,7 +134,10 @@ impl Engine {
         self.model.as_str()
     }
 
-    /// Read one SMART data page. A failure stops the port and does not change identify.
+    /// Read one SMART data page.
+    ///
+    /// A task-file error stops the port, clears `PxSERR` and `PxIS`, and starts
+    /// the port again when the device is idle. The identify data is left as it was.
     pub(crate) fn read_smart(&mut self, out: &mut [u8]) -> Result<(), ()> {
         if out.len() < 512 {
             return Err(());
@@ -530,10 +533,25 @@ fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<
         return Err(());
     }
     let tfd = read_u32(abar, PX_TFD);
-    if tfd & 0x1 != 0 {
+    if tfd & TFD_ERR != 0 {
+        recover_task_file(abar, tfd);
         return Err(());
     }
     Ok(())
+}
+
+fn recover_task_file(abar: usize, tfd: u32) {
+    for step in task_file_recovery(tfd) {
+        match step {
+            PortStep::Stop => stop_port(abar),
+            PortStep::ClearSerr => write_u32(abar, PX_SERR, read_u32(abar, PX_SERR)),
+            PortStep::ClearIs => write_u32(abar, PX_IS, read_u32(abar, PX_IS)),
+            PortStep::ClearGlobalIs => write_u32(abar, IS, read_u32(abar, IS)),
+            PortStep::Start => {
+                let _ = start_port(abar);
+            }
+        }
+    }
 }
 
 fn build_command(dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd, byte_count: usize) {

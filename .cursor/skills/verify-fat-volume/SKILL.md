@@ -34,7 +34,7 @@ Removing `file_busy()` from `create_file`, `open_read`, or `open_nested_read`, o
 ## Run
 
 ```bash
-support/verify/fat-volume/check.sh
+support/payload/verify/storage/fat-volume/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -47,7 +47,7 @@ Read every TLC result with `/statechart`. It shows each broken rule as its short
 
 | Step | Source |
 | --- | --- |
-| First open, second open, close | `create_file`, `open_read`, `open_nested_read`, `handle_dir_open` in `userspace/pds/sddf-fatfs/src/main.rs` |
+| First open, second open, close | `create_file`, `open_read`, `open_nested_read`, `handle_dir_open` in `userspace/pds/sddf-block/sddf-fatfs/src/main.rs` |
 | Load, edit, load the other block | `load_block` and `flush_block` in the same file |
 
 Two transfer blocks stand in for the volume. The format walk in `stage_zero` is one pass and is not this machine.

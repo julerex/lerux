@@ -4,7 +4,7 @@ One USB stick holds the official Arch install image and `probe.sh`. Boot it on a
 
 `just make-lerux-iso-swift` is a different stick. That one is the lerux image. This recipe does not build lerux.
 
-`support/arch-probe/fixture` is the host check for the summary. It is not a dump from a machine.
+`support/arch-probe/fixture/text` is the host check for the summary. It is not a dump from a machine.
 
 ## Make the stick
 

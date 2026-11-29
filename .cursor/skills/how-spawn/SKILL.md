@@ -6,12 +6,12 @@ disable-model-invocation: true
 
 # How spawn
 
-Every how explorer and every how explainer is a general-purpose Task whose prompt contains the literal `readonly: true`. `--readonly` does not replace that literal. The Task tool's readonly field never reaches `support/check-spawn.py`.
+Every how explorer and every how explainer is a general-purpose Task whose prompt contains the literal `readonly: true`. `--readonly` does not replace that literal. The Task tool's readonly field never reaches `support/scripts/check/check-spawn.py`.
 
 Before the Task spawn, run:
 
 ```bash
-python3 support/check-spawn.py --role how-explorer --subagent generalPurpose --readonly --prompt "<prompt that contains readonly: true>"
+python3 support/scripts/check/check-spawn.py --role how-explorer --subagent generalPurpose --readonly --prompt "<prompt that contains readonly: true>"
 ```
 
 The explainer uses `--role how-explainer` and the same prompt literal.

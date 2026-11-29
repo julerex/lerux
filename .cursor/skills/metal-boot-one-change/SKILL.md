@@ -10,7 +10,7 @@ description: >
 
 # One metal change, then the stage letter
 
-The Z97 keyboard took four images because behaviour changes shipped beside the line that would have named the layer. The account is [docs/z97-keyboard-retrospective.md](../../../docs/z97-keyboard-retrospective.md). The Swift survey states the same packing rule for the MediaTek radio.
+The Z97 keyboard took four images because behaviour changes shipped beside the line that would have named the layer. The account is [docs/hardware/z97/z97-keyboard-retrospective.md](../../../docs/hardware/z97/z97-keyboard-retrospective.md). The Swift survey states the same packing rule for the MediaTek radio.
 
 ## Two layers
 
@@ -26,7 +26,7 @@ A transfer completion (GET_DESCRIPTOR and later setup requests) starts only afte
 
 Ship at most one behaviour change in an image the user will boot. A line that only reports may ride along.
 
-The stage letter is `r` reset, `s` enable slot, `a` address device, `d` device descriptor, `g` configuration descriptor, `n` no shell keyboard, `p` set configuration or boot protocol, `i` interrupt endpoint. `k` is the keyboard that bound. The formatter and its host test live in `userspace/pds/console-driver/src/usb.rs`.
+The stage letter is `r` reset, `s` enable slot, `a` address device, `d` device descriptor, `g` configuration descriptor, `n` no shell keyboard, `p` set configuration or boot protocol, `i` interrupt endpoint. `k` is the keyboard that bound. The formatter and its host test live in `userspace/pds/board/console/console-driver/src/usb/usb.rs`.
 
 If `disable_iommu` leaves the letter at `s`, the next report is the controller status register (USBSTS) halted and host-system-error bits. Do not add that field before a boot has stayed at `s`.
 
@@ -36,7 +36,7 @@ Add `ep N` only after a `d`, `g`, or `p` timeout. The values match Linux `EP_STA
 
 1. Read `CONFIG_IOMMU` in `deps/microkit-sdk/board/x86_64_generic/release/include/kernel/gen_config.h`. The SDK kernel turns Intel VT-d (Virtualization Technology for Directed I/O) on when the firmware DMA Remapping (DMAR) table is present. Microkit maps no device into an input–output memory management unit (IOMMU) domain.
 2. On the target, read the DMAR table (`journalctl -k | rg DMAR`). A unit with flags `0x1` covers every PCI device. This Z97 build machine is that desk.
-3. Boot QEMU with `-machine q35,kernel-irqchip=split -device intel-iommu,intremap=on` before burning a stick. A fault `vtd_iommu_translate` at `0x62000100` is the xHCI event-ring segment table (`DMA_PHYS + 0x100`). The I217 window is `0x6000_0000`. The fixed image prints `Boot config: disable_iommu = true`. The option string is in `sel4.elf`. The boot trampoline `support/mb2-stub` forwards the Multiboot2 command-line tag.
+3. Boot QEMU with `-machine q35,kernel-irqchip=split -device intel-iommu,intremap=on` before burning a stick. A fault `vtd_iommu_translate` at `0x62000100` is the xHCI event-ring segment table (`DMA_PHYS + 0x100`). The I217 window is `0x6000_0000`. The fixed image prints `Boot config: disable_iommu = true`. The option string is in `sel4.elf`. The boot trampoline `support/boot/mb2-stub` forwards the Multiboot2 command-line tag.
 
 A QEMU `usb-kbd` without `intel-iommu` does not see VT-d, and QEMU accepts a Setup TRB that has the Chain bit set. Say which metal property the run cannot see before counting it.
 

@@ -33,7 +33,7 @@ An assignment of `self.connected = true` whose preceding source is neither `Writ
 ## Run
 
 ```bash
-support/verify/tls-drive/check.sh
+support/payload/verify/net/tls-drive/check.sh
 ```
 
 The script uses TLC 1.7.4. It downloads `tla2tools.jar` into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc/` when that file is missing. The sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Java 11 or newer must be on `PATH`. The script changes to the repo root before Cargo so rustup selects this repo's toolchain.
@@ -46,7 +46,7 @@ Read every TLC result with `/statechart`. It shows a broken rule as its shortest
 
 | Step | Source |
 | --- | --- |
-| Open the socket, then drive | `ClientSession::drive` in `userspace/crates/lerux-tls/src/lib.rs` |
+| Open the socket, then drive | `ClientSession::drive` in `userspace/crates/net/lerux-tls/src/lib.rs` |
 
 `drive_timeout` reads `connected` and does not set it. rustls `ConnectionState` is not re-checked beyond the two arms that set the flag.
 

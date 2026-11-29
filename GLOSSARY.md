@@ -1,8 +1,8 @@
 # Glossary
 
-Words for the machines in this repo, the devices on the [Swift X](#swift-x), and the mechanisms a [driver](#driver) uses to program them. A linked name jumps to the heading that defines it. The [MT7921](#mt7921) line, from the [patch semaphore](#patch-semaphore) through [ping](#ping), is under [Wi-Fi bring-up](#wi-fi-bring-up). The installer measured in [docs/arch-live-image.md](docs/arch-live-image.md) is under [Arch live image](#arch-live-image).
+Words for the machines in this repo, the devices on the [Swift X](#swift-x), and the mechanisms a [driver](#driver) uses to program them. A linked name jumps to the heading that defines it. The [MT7921](#mt7921) line, from the [patch semaphore](#patch-semaphore) through [ping](#ping), is under [Wi-Fi bring-up](#wi-fi-bring-up). The installer measured in [docs/hardware/boards/arch-live-image.md](docs/hardware/boards/arch-live-image.md) is under [Arch live image](#arch-live-image).
 
-The shell, the browser, and the agent stay in [docs/context.md](docs/context.md). Which [protection domain](#protection-domain) programs which device is in [docs/platforms.md](docs/platforms.md#x86-device-map) and [docs/platforms.md](docs/platforms.md#swift-x-devices).
+The shell, the browser, and the agent stay in [docs/guide/overview/context.md](docs/guide/overview/context.md). Which [protection domain](#protection-domain) programs which device is in [docs/hardware/boards/platforms.md](docs/hardware/boards/platforms.md#x86-device-map) and [docs/hardware/boards/platforms.md](docs/hardware/boards/platforms.md#swift-x-devices).
 
 ## Machines
 
@@ -616,7 +616,7 @@ _Avoid_: treating the host test as that boot.
 
 ### Arch live image
 
-The official Arch Linux installer written to a USB stick. The measured file is `archlinux-2026.11.01-x86_64.iso`, 1256.5 MiB, Linux 7.2.11. The size breakdown is [docs/arch-live-image.md](docs/arch-live-image.md). BIOS boot reads the kernel from the image's file tree. [UEFI](#uefi) boot reads the same kernel from the appended [FAT](#fat) partition.
+The official Arch Linux installer written to a USB stick. The measured file is `archlinux-2026.11.01-x86_64.iso`, 1256.5 MiB, Linux 7.2.11. The size breakdown is [docs/hardware/boards/arch-live-image.md](docs/hardware/boards/arch-live-image.md). BIOS boot reads the kernel from the image's file tree. [UEFI](#uefi) boot reads the same kernel from the appended [FAT](#fat) partition.
 
 _Avoid_: [ISO](#iso). That file is the [Swift X](#swift-x) image `just make-lerux-iso-swift` writes.
 

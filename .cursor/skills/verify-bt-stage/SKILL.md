@@ -43,7 +43,7 @@ Painting `bt_line(&BtReport::ResetOk)` from the success arm, without `bt_bring_u
 From the repository root:
 
 ```bash
-support/verify/bt-stage/check.sh
+support/payload/verify/device/bt-stage/check.sh
 ```
 
 Java 11 or newer is required. The first run downloads TLC 1.7.4 (`tla2tools.jar`, sha256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`) into `${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc`. Later runs reuse that jar. Do not commit the jar.
@@ -51,7 +51,7 @@ Java 11 or newer is required. The first run downloads TLC 1.7.4 (`tla2tools.jar`
 Exit status:
 
 - **0.** The formatters match the milestone lines, the protection domain calls those formatters, and TLC accepts the stage order.
-- **1.** The Rust schedule prints `verdict=line` or `verdict=paint`, or its process exits 1. A formatter disagrees with the milestone, or the protection domain paints a different call. A formatter miss is fixed in `userspace/crates/lerux-swift/src/bt.rs`. A paint miss is fixed only at that call in `swift-bt`.
+- **1.** The Rust schedule prints `verdict=line` or `verdict=paint`, or its process exits 1. A formatter disagrees with the milestone, or the protection domain paints a different call. A formatter miss is fixed in `userspace/crates/desk/lerux-swift/src/device/bt.rs`. A paint miss is fixed only at that call in `swift-bt`.
 - **2.** The protection-domain source is not a shape this model can read, the search passes 10000 states, the replay tests fail, the probed constants differ from `boot.cfg`, or the Rust schedule accepts a run that TLC rejects. Treat that as a modeling error until you can replay the trace on the real formatters. A missing `further` in `reset_either`, or a `find_radio` that no longer names the stages in order, is exit 2. Do not invent a reset-ok path to satisfy it.
 
 Read every TLC result with `/statechart`. It shows each invariant violation as its shortest path in plain words. When the check passes, `/statechart` draws how a boot moves from the open line to a port stage or to reset ok. Its commands and paths change between releases, so they are not copied here.
@@ -66,7 +66,7 @@ Read every TLC result with `/statechart`. It shows each invariant violation as i
 | stage names in order reset, slot, addr, desc | `swift-bt` `find_radio` |
 | `PortStop::later`, `fail_line`, `further`, `bring_up`, `format_report`, `version_line` | `lerux-swift` `bt.rs` |
 
-Line numbers are the comment at the top of `support/verify/bt-stage/BtStage.tla`. `SeeStage(r)` is one TLA action. The Rust steps `SeeReset`, `SeeSlot`, `SeeAddr`, and `SeeDesc` are that action at ranks 1 through 4. The Rust twin is `support/verify/bt-stage/replay`. It calls the formatters and reads which call the protection domain makes. The TLA module does not execute Rust, and it does not execute xHCI. The two have to change together when a branch changes. `boot.cfg` is the probed constants at the sync commit. The check regenerates it from the functions and the source, and exits 2 when the committed file has fallen behind.
+Line numbers are the comment at the top of `support/payload/verify/device/bt-stage/BtStage.tla`. `SeeStage(r)` is one TLA action. The Rust steps `SeeReset`, `SeeSlot`, `SeeAddr`, and `SeeDesc` are that action at ranks 1 through 4. The Rust twin is `support/payload/verify/device/bt-stage/replay`. It calls the formatters and reads which call the protection domain makes. The TLA module does not execute Rust, and it does not execute xHCI. The two have to change together when a branch changes. `boot.cfg` is the probed constants at the sync commit. The check regenerates it from the functions and the source, and exits 2 when the committed file has fallen behind.
 
 Sync commit: `c7ba3dc5404dc80491ca978e358279b1892dd0d3`
 
@@ -87,7 +87,7 @@ Move that hash forward only after you have re-read the covered functions at the 
 - `AckEvent` is the command-complete event. A stage word does not set it. `PaintOk` is enabled only after that event, and only when firmware is present.
 - A second controller may still acknowledge after the first returned a port failure. The painted line is then `bt: reset ok`. The November boot is the one that stops at `PaintFail`.
 - The search is the reachable paint choices, 142 states. The explorer stops at 10000 states and exits 2.
-- Left out: xHCI register writes, the command ring at `0x1f20000`, firmware bytes, the Wi-Fi download, and the personal-area-network profile. This check is not part of `support/verify/implicit/`.
+- Left out: xHCI register writes, the command ring at `0x1f20000`, firmware bytes, the Wi-Fi download, and the personal-area-network profile. This check is not part of `support/payload/verify/agent/implicit/`.
 
 ## Tools
 

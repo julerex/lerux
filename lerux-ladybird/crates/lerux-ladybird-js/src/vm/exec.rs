@@ -50,6 +50,7 @@ enum RtConst {
     Boolean(bool),
     String(u32),
     Function(u16),
+    Foreign(u32),
 }
 
 struct Func {
@@ -131,6 +132,9 @@ impl Vm {
             Instr::JumpIfFalse(target) => self.jump_if_false(target)?,
             Instr::Call(argc) => self.op_call(argc, host)?,
             Instr::Host(index) => self.push(Data::HostFn(index))?,
+            Instr::Get(index) => self.op_get(index, host)?,
+            Instr::Set(index) => self.op_set(index, host)?,
+            Instr::Method(index, argc) => self.op_method(index, argc, host)?,
             Instr::Return => return self.op_return(),
         }
         Ok(Control::Continue)
@@ -142,6 +146,7 @@ impl Vm {
             RtConst::Boolean(bit) => self.push(Data::Boolean(bit)),
             RtConst::String(text) => self.push(Data::String(text)),
             RtConst::Function(chunk) => self.push_function(chunk),
+            RtConst::Foreign(id) => self.push(Data::Foreign(id)),
         }
     }
 
@@ -273,7 +278,7 @@ impl Vm {
             Data::Boolean(bit) => bit,
             Data::Number(number) => number_is_true(number),
             Data::String(index) => self.heap.string_nonempty(index),
-            Data::Object(_) | Data::HostFn(_) => true,
+            Data::Object(_) | Data::HostFn(_) | Data::Foreign(_) => true,
         }
     }
 
@@ -312,6 +317,7 @@ impl Vm {
                 Ok(Value::String(text.into()))
             }
             Data::Object(_) | Data::HostFn(_) => Ok(Value::Object),
+            Data::Foreign(id) => Ok(Value::Foreign(id)),
         }
     }
 
@@ -332,7 +338,7 @@ impl Vm {
             let data = self.stack_at(callee_at + 1 + offset)?;
             values.push(self.export(data)?);
         }
-        let value = host.call(&name, &values)?;
+        let value = host.call(None, &name, &values)?;
         self.stack.truncate(callee_at);
         let data = self.import(value)?;
         self.push(data)
@@ -345,7 +351,58 @@ impl Vm {
             Value::Number(number) => Ok(Data::Number(number)),
             Value::String(text) => Ok(Data::String(self.heap.alloc_string(text)?)),
             Value::Object => Err(Error::runtime()),
+            Value::Foreign(id) => Ok(Data::Foreign(id)),
         }
+    }
+
+    fn op_get(&mut self, index: u16, host: &mut dyn Host) -> Result<(), Error> {
+        let name = self.const_string(index)?;
+        let Data::Foreign(id) = self.pop()? else {
+            return Err(Error::runtime());
+        };
+        let value = host.get(id, &name)?;
+        let data = self.import(value)?;
+        self.push(data)
+    }
+
+    fn op_set(&mut self, index: u16, host: &mut dyn Host) -> Result<(), Error> {
+        let name = self.const_string(index)?;
+        let value = self.pop()?;
+        let Data::Foreign(id) = self.pop()? else {
+            return Err(Error::runtime());
+        };
+        let exported = self.export(value)?;
+        host.set(id, &name, &exported)?;
+        let data = self.import(exported)?;
+        self.push(data)
+    }
+
+    fn op_method(&mut self, index: u16, argc: u8, host: &mut dyn Host) -> Result<(), Error> {
+        let argc = usize::from(argc);
+        let object_at = self.callee_at(argc)?;
+        let Data::Foreign(id) = self.stack_at(object_at)? else {
+            return Err(Error::runtime());
+        };
+        let name = self.const_string(index)?;
+        let mut values = Vec::with_capacity(argc);
+        for offset in 0..argc {
+            let data = self.stack_at(object_at + 1 + offset)?;
+            values.push(self.export(data)?);
+        }
+        let value = host.call(Some(id), &name, &values)?;
+        self.stack.truncate(object_at);
+        let data = self.import(value)?;
+        self.push(data)
+    }
+
+    fn const_string(&self, index: u16) -> Result<String, Error> {
+        let RtConst::String(slot) = self.constant(index)? else {
+            return Err(Error::runtime());
+        };
+        self.heap
+            .string(slot)
+            .map(String::from)
+            .ok_or(Error::runtime())
     }
 
     fn next_instr(&mut self) -> Result<Option<Instr>, Error> {
@@ -436,7 +493,8 @@ impl Vm {
             | Data::Boolean(_)
             | Data::String(_)
             | Data::Object(_)
-            | Data::HostFn(_) => Err(Error::runtime()),
+            | Data::HostFn(_)
+            | Data::Foreign(_) => Err(Error::runtime()),
         }
     }
 
@@ -477,6 +535,7 @@ fn load_const(constant: &Const, heap: &mut Heap) -> Result<RtConst, Error> {
         Const::Boolean(bit) => Ok(RtConst::Boolean(*bit)),
         Const::String(text) => Ok(RtConst::String(heap.alloc_string(text.clone())?)),
         Const::Function(index) => Ok(RtConst::Function(*index)),
+        Const::Foreign(id) => Ok(RtConst::Foreign(*id)),
     }
 }
 

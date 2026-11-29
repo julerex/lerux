@@ -2378,7 +2378,6 @@ dependencies = [
  "lerux-ladybird-html",
  "lerux-ladybird-http",
  "lerux-ladybird-image",
- "lerux-ladybird-js",
  "lerux-ladybird-url",
  "lerux-ladybird-web",
  "sel4-microkit",

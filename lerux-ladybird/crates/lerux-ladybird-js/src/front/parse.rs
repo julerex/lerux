@@ -152,6 +152,14 @@ impl Parser<'_> {
 
     fn climb(&mut self, min: u8) -> Result<Expr, Error> {
         let mut left = self.unary()?;
+        if min == PREC_NONE
+            && self.kind() == TokenKind::Assign
+            && matches!(left, Expr::Member(_, _))
+        {
+            self.bump();
+            let right = self.expression()?;
+            return Ok(Expr::Assign(Box::new(left), Box::new(right)));
+        }
         while let Some((op, prec)) = infix(self.kind()) {
             if prec < min {
                 break;
@@ -175,8 +183,18 @@ impl Parser<'_> {
 
     fn postfix(&mut self) -> Result<Expr, Error> {
         let mut expr = self.primary()?;
-        while self.kind() == TokenKind::LParen {
-            expr = Expr::Call(Box::new(expr), self.arguments()?);
+        loop {
+            if self.kind() == TokenKind::Dot {
+                self.bump();
+                let name = self.ident()?;
+                expr = Expr::Member(Box::new(expr), name);
+                continue;
+            }
+            if self.kind() == TokenKind::LParen {
+                expr = Expr::Call(Box::new(expr), self.arguments()?);
+                continue;
+            }
+            break;
         }
         Ok(expr)
     }

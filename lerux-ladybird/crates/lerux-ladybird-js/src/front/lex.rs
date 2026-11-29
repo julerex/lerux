@@ -32,6 +32,7 @@ pub(crate) enum TokenKind {
     Star,
     Slash,
     Percent,
+    Dot,
     End,
 }
 
@@ -104,6 +105,10 @@ impl Lexer<'_> {
         let Some(ch) = self.peek() else {
             return Ok(Token::end());
         };
+        if ch == '.' && !self.peek_second().is_some_and(|next| next.is_ascii_digit()) {
+            self.bump();
+            return Ok(Token::punctuation(TokenKind::Dot));
+        }
         if let Some(token) = self.punctuation(ch) {
             return Ok(token);
         }

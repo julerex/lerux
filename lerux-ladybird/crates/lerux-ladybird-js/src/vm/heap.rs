@@ -17,13 +17,19 @@ pub(crate) enum Data {
     Object(u32),
     /// A host function. The index is not a heap cell.
     HostFn(u16),
+    /// A host object. The id is not a heap cell.
+    Foreign(u32),
 }
 
 impl Data {
     fn heap_index(self) -> Option<u32> {
         match self {
             Self::String(index) | Self::Object(index) => Some(index),
-            Self::Undefined | Self::Boolean(_) | Self::Number(_) | Self::HostFn(_) => None,
+            Self::Undefined
+            | Self::Boolean(_)
+            | Self::Number(_)
+            | Self::HostFn(_)
+            | Self::Foreign(_) => None,
         }
     }
 }

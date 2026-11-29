@@ -56,6 +56,11 @@ impl Page {
         &self.document
     }
 
+    /// The document, so a classic script can change it before the next paint.
+    pub const fn document_mut(&mut self) -> &mut Document {
+        &mut self.document
+    }
+
     #[must_use]
     pub const fn url(&self) -> Option<&Url> {
         self.url.as_ref()

@@ -7,7 +7,7 @@
 use alloc::{collections::VecDeque, string::String};
 
 use lerux_ladybird_html::Document;
-use lerux_ladybird_js::{Error, Host, Value};
+use lerux_ladybird_js::{Error, Host, HostObject, Value};
 
 /// One unit of work for the document that was just built.
 pub enum Task {
@@ -46,11 +46,89 @@ pub struct Hook {
 }
 
 impl Host for Hook {
-    fn call(&mut self, name: &str, args: &[Value]) -> Result<Value, Error> {
+    fn call(&mut self, _this: Option<u32>, name: &str, args: &[Value]) -> Result<Value, Error> {
         if name != "hook" {
             return Err(Error::runtime());
         }
         self.value = args.first().cloned();
         Ok(Value::Undefined)
     }
+}
+
+/// The document object id scripts see as `document`.
+const DOCUMENT_ID: u32 = 0;
+
+struct DomHost<'a> {
+    document: &'a mut Document,
+}
+
+impl Host for DomHost<'_> {
+    fn call(&mut self, this: Option<u32>, name: &str, args: &[Value]) -> Result<Value, Error> {
+        if this != Some(DOCUMENT_ID) || name != "getElementById" {
+            return Err(Error::runtime());
+        }
+        let Some(Value::String(id)) = args.first() else {
+            return Ok(Value::Undefined);
+        };
+        Ok(match self.document.element_index_by_id(id) {
+            Some(index) => Value::Foreign(u32::try_from(index).unwrap_or(0).saturating_add(1)),
+            None => Value::Undefined,
+        })
+    }
+
+    fn get(&mut self, object: u32, name: &str) -> Result<Value, Error> {
+        if object == DOCUMENT_ID && name == "title" {
+            return Ok(Value::String(String::from(self.document.title_text())));
+        }
+        if object > DOCUMENT_ID && name == "textContent" {
+            let index = usize::try_from(object - 1).map_err(|_| Error::runtime())?;
+            return Ok(Value::String(
+                self.document.text_content(index).unwrap_or_default(),
+            ));
+        }
+        Err(Error::runtime())
+    }
+
+    fn set(&mut self, object: u32, name: &str, value: &Value) -> Result<(), Error> {
+        let Value::String(text) = value else {
+            return Err(Error::runtime());
+        };
+        if object == DOCUMENT_ID && name == "title" {
+            return self
+                .document
+                .set_title_text(text)
+                .then_some(())
+                .ok_or(Error::runtime());
+        }
+        if object > DOCUMENT_ID && name == "textContent" {
+            let index = usize::try_from(object - 1).map_err(|_| Error::runtime())?;
+            return self
+                .document
+                .set_text_content(index, text)
+                .then_some(())
+                .ok_or(Error::runtime());
+        }
+        Err(Error::runtime())
+    }
+}
+
+/// Run one classic script against `document`.
+///
+/// `document`, `getElementById`, `title`, and `textContent` are the bound names.
+///
+/// # Errors
+///
+/// Returns [`Error`] when the script fails. `document` keeps the writes that
+/// happened before the failure.
+pub fn run_dom(document: &mut Document, source: &str) -> Result<Value, Error> {
+    let mut host = DomHost { document };
+    lerux_ladybird_js::run_in(
+        source,
+        &[],
+        &[HostObject {
+            name: "document",
+            id: DOCUMENT_ID,
+        }],
+        &mut host,
+    )
 }

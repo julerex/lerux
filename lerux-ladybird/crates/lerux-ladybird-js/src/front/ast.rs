@@ -55,4 +55,8 @@ pub(crate) enum Expr {
     Unary(UnaryOp, Box<Expr>),
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
+    /// `object.name`.
+    Member(Box<Expr>, String),
+    /// `object.name = value`.
+    Assign(Box<Expr>, Box<Expr>),
 }

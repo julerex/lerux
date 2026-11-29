@@ -68,6 +68,44 @@ fn an_external_script_is_not_queued() {
 }
 
 #[test]
+fn script_sets_text_and_the_sample_changes() {
+    let html = "\
+<title>old</title><p id=ink></p><script>
+let el = document.getElementById(\"ink\");
+el.textContent = \"x\";
+document.title = \"scripted\";
+</script>";
+    let mut page = lerux_ladybird_web::Page::new();
+    let url = lerux_ladybird_url::Url::parse("https://host:8443/script.html", None).expect("url");
+    assert!(page.navigate(url, |_| Some(html.into())));
+    let mut before = vec![0u8; lerux_ladybird_gfx::FRAME_BYTES];
+    let mut bitmap = lerux_ladybird_gfx::Bitmap::frame(&mut before).expect("frame");
+    page.paint(&mut bitmap);
+    assert!(bitmap.pixel_line().is_none());
+
+    let mut queue = TaskQueue::default();
+    queue.enqueue(page.document());
+    let mut failed = false;
+    while let Some(task) = queue.pop() {
+        match task {
+            Task::Script(source) => {
+                if lerux_ladybird_web::run_dom(page.document_mut(), &source).is_err() {
+                    failed = true;
+                }
+            }
+            Task::Paint => {}
+        }
+    }
+    assert!(!failed);
+    assert_eq!(page.document().title_text(), "scripted");
+    let mut after = vec![0u8; lerux_ladybird_gfx::FRAME_BYTES];
+    let mut bitmap = lerux_ladybird_gfx::Bitmap::frame(&mut after).expect("frame");
+    page.paint(&mut bitmap);
+    let line = bitmap.pixel_line().expect("ink");
+    assert_eq!(line.as_bytes(), b"pixel 000000ff\n");
+}
+
+#[test]
 fn raw_script_keeps_a_tag_as_text() {
     let document = Document::parse("<script>a<b>c</script>");
     assert_eq!(document.classic_scripts(), ["a<b>c"]);

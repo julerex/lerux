@@ -88,12 +88,16 @@ impl TreeBuilder<'_> {
                     class: attributes.class.map(Box::from),
                     href: attributes.href.map(Box::from),
                     src: attributes.src.map(Box::from),
+                    action: attributes.action.map(Box::from),
+                    input_type: attributes.input_type.map(Box::from),
+                    control_name: attributes.name.map(Box::from),
+                    control_value: attributes.value.map(Box::from),
                     children: Vec::new(),
                 });
                 self.open.push(id);
-                // `img` is empty. The next element is a sibling, so a rejected
-                // picture does not hide the rest of the page.
-                if self.tag(id).name() == "img" {
+                // `img` and `input` are empty. The next element is a sibling,
+                // so a rejected picture does not hide the rest of the page.
+                if self.tag(id).name() == "img" || self.tag(id).name() == "input" {
                     self.open.pop();
                 }
             }

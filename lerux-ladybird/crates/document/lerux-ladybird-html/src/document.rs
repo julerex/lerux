@@ -63,6 +63,10 @@ enum NodeData {
         class: Option<Box<str>>,
         href: Option<Box<str>>,
         src: Option<Box<str>>,
+        action: Option<Box<str>>,
+        input_type: Option<Box<str>>,
+        control_name: Option<Box<str>>,
+        control_value: Option<Box<str>>,
         children: Vec<NodeId>,
     },
     Text {
@@ -376,6 +380,34 @@ impl Document {
         src.as_deref()
     }
 
+    fn action_attribute(&self, node: NodeId) -> Option<&str> {
+        let NodeData::Element { action, .. } = &self.nodes[node.0].data else {
+            unreachable!("element id");
+        };
+        action.as_deref()
+    }
+
+    fn input_type_attribute(&self, node: NodeId) -> Option<&str> {
+        let NodeData::Element { input_type, .. } = &self.nodes[node.0].data else {
+            unreachable!("element id");
+        };
+        input_type.as_deref()
+    }
+
+    fn control_name_attribute(&self, node: NodeId) -> Option<&str> {
+        let NodeData::Element { control_name, .. } = &self.nodes[node.0].data else {
+            unreachable!("element id");
+        };
+        control_name.as_deref()
+    }
+
+    fn control_value_attribute(&self, node: NodeId) -> Option<&str> {
+        let NodeData::Element { control_value, .. } = &self.nodes[node.0].data else {
+            unreachable!("element id");
+        };
+        control_value.as_deref()
+    }
+
     fn text_data(&self, id: NodeId) -> &str {
         let NodeData::Text { data } = &self.nodes[id.0].data else {
             unreachable!("text id");
@@ -450,6 +482,35 @@ impl<'a> Element<'a> {
     #[must_use]
     pub fn src(&self) -> Option<&'a str> {
         self.document.src_attribute(self.node)
+    }
+
+    /// The `action` attribute as the start tag wrote it.
+    ///
+    /// An empty string is a present attribute. [`None`] means the attribute
+    /// was absent, so a form uses the current document URL.
+    #[must_use]
+    pub fn action(&self) -> Option<&'a str> {
+        self.document.action_attribute(self.node)
+    }
+
+    /// The `type` attribute as the start tag wrote it.
+    ///
+    /// [`None`] means the attribute was absent. An `input` then defaults to text.
+    #[must_use]
+    pub fn input_type(&self) -> Option<&'a str> {
+        self.document.input_type_attribute(self.node)
+    }
+
+    /// The `name` attribute as the start tag wrote it.
+    #[must_use]
+    pub fn control_name(&self) -> Option<&'a str> {
+        self.document.control_name_attribute(self.node)
+    }
+
+    /// The `value` attribute as the start tag wrote it.
+    #[must_use]
+    pub fn control_value(&self) -> Option<&'a str> {
+        self.document.control_value_attribute(self.node)
     }
 
     #[must_use]

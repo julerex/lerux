@@ -12,7 +12,10 @@
 //! `support/payload/fixtures/browser/html/frames.html`. `GET /child.html` serves
 //! `support/payload/fixtures/browser/html/child.html`. `GET /image.html` serves
 //! `support/payload/fixtures/browser/html/image.html`. `GET /script.html` serves
-//! `support/payload/fixtures/browser/script.html`. `GET /grid.png` serves
+//! `support/payload/fixtures/browser/script.html`. `GET /link.html` serves
+//! `support/payload/fixtures/browser/link.html`. `GET /form.html` serves
+//! `support/payload/fixtures/browser/form.html`. `GET /sent?q=x` serves
+//! `support/payload/fixtures/browser/sent.html`. `GET /grid.png` serves
 //! `support/payload/fixtures/browser/sample/grid.png`. `GET /smoke.lrw` serves
 //! `support/payload/fixtures/prog/smoke.lrw`. `GET /go` is a `302` whose `Location` is
 //! `/fixture.html` and whose body is empty. Desk pages (`desk.html`,
@@ -176,6 +179,8 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         || path == b"/image.html"
         || path == b"/script.html"
         || path == b"/link.html"
+        || path == b"/form.html"
+        || path == b"/sent?q=x"
     {
         return length_prefixed(b"text/html; charset=utf-8", file_body);
     }
@@ -210,6 +215,8 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/image.html" => "support/payload/fixtures/browser/html/image.html",
         b"/script.html" => "support/payload/fixtures/browser/script.html",
         b"/link.html" => "support/payload/fixtures/browser/link.html",
+        b"/form.html" => "support/payload/fixtures/browser/form.html",
+        b"/sent?q=x" => "support/payload/fixtures/browser/sent.html",
         b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
         b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
         _ => return Ok(Vec::new()),
@@ -343,6 +350,8 @@ mod tests {
             b"/image.html",
             b"/script.html",
             b"/link.html",
+            b"/form.html",
+            b"/sent?q=x",
             b"/grid.png",
             b"/smoke.lrw",
         ] {

@@ -22,6 +22,10 @@ pub(super) struct Attributes<'a> {
     pub(super) class: Option<&'a str>,
     pub(super) href: Option<&'a str>,
     pub(super) src: Option<&'a str>,
+    pub(super) action: Option<&'a str>,
+    pub(super) input_type: Option<&'a str>,
+    pub(super) name: Option<&'a str>,
+    pub(super) value: Option<&'a str>,
 }
 
 impl<'a> Attributes<'a> {
@@ -34,6 +38,14 @@ impl<'a> Attributes<'a> {
             &mut self.href
         } else if name.eq_ignore_ascii_case("src") {
             &mut self.src
+        } else if name.eq_ignore_ascii_case("action") {
+            &mut self.action
+        } else if name.eq_ignore_ascii_case("type") {
+            &mut self.input_type
+        } else if name.eq_ignore_ascii_case("name") {
+            &mut self.name
+        } else if name.eq_ignore_ascii_case("value") {
+            &mut self.value
         } else {
             return;
         };

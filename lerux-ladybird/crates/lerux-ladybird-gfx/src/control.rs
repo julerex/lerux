@@ -73,11 +73,14 @@ pub struct ControlPage {
     pub cmd_bytes: [u8; CMD_CAP],
     /// Increments each time `web_content` publishes a paint.
     pub paint_gen: u32,
+    /// Length of the URL the address line shows after a navigation.
+    pub url_len: u32,
+    pub url_bytes: [u8; CMD_CAP],
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
 const _: () = assert!(align_of::<ControlPage>() <= 8);
-const _: () = assert!(size_of::<ControlPage>() == 6 * size_of::<u32>() + TITLE_CAP + CMD_CAP);
+const _: () = assert!(size_of::<ControlPage>() == 7 * size_of::<u32>() + TITLE_CAP + 2 * CMD_CAP);
 
 /// A zeroed control page. Padding stays zero.
 #[must_use]
@@ -129,6 +132,21 @@ impl ControlPage {
     /// Next paint generation. Wraps.
     pub fn bump_paint(&mut self) {
         self.paint_gen = self.paint_gen.wrapping_add(1);
+    }
+
+    /// Store the URL the address line shows. Bytes past [`CMD_CAP`] are dropped.
+    pub fn set_location(&mut self, bytes: &[u8]) {
+        let n = bytes.len().min(CMD_CAP);
+        self.url_bytes[..n].copy_from_slice(&bytes[..n]);
+        self.url_bytes[n..].fill(0);
+        self.url_len = u32::try_from(n).unwrap_or(0);
+    }
+
+    /// The URL bytes [`Self::url_len`] names.
+    #[must_use]
+    pub fn location(&self) -> &[u8] {
+        let len = usize::try_from(self.url_len).unwrap_or(CMD_CAP);
+        &self.url_bytes[..len.min(CMD_CAP)]
     }
 
     /// The title bytes `title_len` names, clamped to the buffer.

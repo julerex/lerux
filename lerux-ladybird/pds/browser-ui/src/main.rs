@@ -168,6 +168,7 @@ fn show_paint() {
         emit(b"script err\n");
     }
     say_title(&title);
+    adopt_location();
     let mut address = [0u8; CMD_CAP];
     let address_len = {
         let line = address_line();
@@ -192,6 +193,10 @@ fn on_key(byte: u8) {
         let line = address_line();
         if line.focused {
             match byte {
+                0x1b => {
+                    line.len = 0;
+                    line.focused = true;
+                }
                 b'\r' | b'\n' if line.len > 0 => {
                     navigate_len = line.len.min(CMD_CAP);
                     navigate[..navigate_len].copy_from_slice(&line.bytes[..navigate_len]);
@@ -209,6 +214,9 @@ fn on_key(byte: u8) {
                 }
                 _ => {}
             }
+        } else if byte == 0x1b {
+            line.len = 0;
+            line.focused = true;
         } else {
             key = Some(byte);
         }
@@ -219,6 +227,22 @@ fn on_key(byte: u8) {
     if let Some(byte) = key {
         submit(CMD_KEY, &[byte]);
     }
+}
+
+fn adopt_location() {
+    let stored = {
+        let bytes = control_page().location();
+        let mut buf = [0u8; CMD_CAP];
+        let n = bytes.len().min(CMD_CAP);
+        buf[..n].copy_from_slice(&bytes[..n]);
+        (buf, n)
+    };
+    let line = address_line();
+    if line.focused || stored.1 == 0 {
+        return;
+    }
+    line.bytes[..stored.1].copy_from_slice(&stored.0[..stored.1]);
+    line.len = stored.1;
 }
 
 fn address_line() -> &'static mut Address {

@@ -305,24 +305,38 @@ pub const fn port_may_start(tfd: u32) -> bool {
 pub enum SlotPoll {
     /// The slot bit is still set.
     Waiting,
-    /// The slot bit cleared and `BSY` or `DRQ` is still set.
+    /// The slot bit cleared and `BSY` is still set.
     Busy,
-    /// The slot bit cleared and the device is idle.
+    /// The slot bit cleared and `BSY` is clear. `DRQ` and `ERR` are separate.
     Finished,
 }
 
-/// Classify the slot the way `poll_pxci` does.
+/// Classify the slot the way `poll_pxci` separates a timeout from `BSY`.
 ///
-/// A cleared slot with `BSY` or `DRQ` is [`SlotPoll::Busy`], not a timeout.
-/// Recovery uses that same task-file value, and the next command must not start.
+/// A PIO Setup FIS for `IDENTIFY` or `SMART READ DATA` often leaves `DRQ` set
+/// after `PxCI` clears. That is not [`SlotPoll::Busy`]. [`transfer_done`] is
+/// the copy gate: `BSY` and `ERR` must both be clear. [`port_may_start`] still
+/// refuses `PxCMD.ST` while `DRQ` is set, which applies only after the port
+/// has been stopped.
 #[must_use]
 pub const fn classify_slot(ci: u32, tfd: u32) -> SlotPoll {
     if ci & 1 != 0 {
         SlotPoll::Waiting
-    } else if port_may_start(tfd) {
-        SlotPoll::Finished
-    } else {
+    } else if tfd & TFD_BSY != 0 {
         SlotPoll::Busy
+    } else {
+        SlotPoll::Finished
+    }
+}
+
+/// The device has finished the transfer, so software may copy the buffer.
+///
+/// `DRQ` left by a PIO Setup FIS does not fail this check. A set `ERR` does.
+#[must_use]
+pub const fn transfer_done(ci: u32, tfd: u32) -> bool {
+    match classify_slot(ci, tfd) {
+        SlotPoll::Finished => tfd & TFD_ERR == 0,
+        SlotPoll::Waiting | SlotPoll::Busy => false,
     }
 }
 
@@ -355,6 +369,8 @@ mod tests {
             serr: 0x0400_0000,
             global_is: 1,
         };
+        assert_eq!(classify_slot(0, port.tfd), SlotPoll::Finished);
+        assert!(!transfer_done(0, port.tfd));
         port.apply(task_file_recovery(port.tfd));
         assert_eq!(port.is & PXIS_TFES, 0);
         assert_eq!(port.serr, 0);
@@ -365,25 +381,48 @@ mod tests {
     }
 
     #[test]
+    fn pio_data_in_with_drq_is_a_finished_transfer() {
+        // Status `0x58` is DRDY, DSC, and DRQ: the PIO Setup shadow after IDENTIFY.
+        let tfd = TFD_DRQ | 0x50;
+        assert_eq!(classify_slot(0, tfd), SlotPoll::Finished);
+        assert!(transfer_done(0, tfd));
+        assert!(!port_may_start(tfd));
+        assert!(!task_file_recovery(tfd).contains(&PortStep::Start));
+    }
+
+    #[test]
     fn busy_task_file_error_does_not_restart() {
-        for tfd in [TFD_ERR | TFD_BSY, TFD_ERR | TFD_DRQ, TFD_BSY, TFD_DRQ] {
+        for tfd in [TFD_ERR | TFD_BSY, TFD_BSY, TFD_BSY | TFD_DRQ] {
             assert_eq!(classify_slot(0, tfd), SlotPoll::Busy);
+            assert!(!transfer_done(0, tfd));
             assert!(!port_may_start(tfd));
-            let steps = task_file_recovery(tfd);
-            assert!(steps.contains(&PortStep::Stop));
-            assert!(steps.contains(&PortStep::ClearSerr));
-            assert!(steps.contains(&PortStep::ClearIs));
-            assert!(steps.contains(&PortStep::ClearGlobalIs));
-            assert!(!steps.contains(&PortStep::Start));
+            assert_recovery_without_start(tfd);
         }
+        // ERR with DRQ and no BSY fails the transfer, and the port stays stopped.
+        let drq_err = TFD_ERR | TFD_DRQ;
+        assert_eq!(classify_slot(0, drq_err), SlotPoll::Finished);
+        assert!(!transfer_done(0, drq_err));
+        assert!(!port_may_start(drq_err));
+        assert_recovery_without_start(drq_err);
     }
 
     #[test]
     fn idle_error_matches_a_finished_slot() {
         assert_eq!(classify_slot(0, TFD_ERR), SlotPoll::Finished);
+        assert!(!transfer_done(0, TFD_ERR));
         assert!(port_may_start(TFD_ERR));
         assert!(task_file_recovery(TFD_ERR).contains(&PortStep::Start));
         assert_eq!(classify_slot(1, TFD_ERR | TFD_BSY), SlotPoll::Waiting);
+        assert!(!transfer_done(1, 0));
+    }
+
+    fn assert_recovery_without_start(tfd: u32) {
+        let steps = task_file_recovery(tfd);
+        assert!(steps.contains(&PortStep::Stop));
+        assert!(steps.contains(&PortStep::ClearSerr));
+        assert!(steps.contains(&PortStep::ClearIs));
+        assert!(steps.contains(&PortStep::ClearGlobalIs));
+        assert!(!steps.contains(&PortStep::Start));
     }
 
     #[test]

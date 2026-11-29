@@ -1,9 +1,9 @@
 use core::ptr;
 
 use lerux_machine::{
-    classify_slot, msi_data, port_may_start, task_file_recovery, AhciMap, AtaModel, Claimed,
-    PortStep, SlotPoll, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET,
-    MSI_ADDRESS, TFD_ERR,
+    msi_data, port_may_start, task_file_recovery, transfer_done, AhciMap, AtaModel, Claimed,
+    PortStep, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET, MSI_ADDRESS,
+    TFD_ERR,
 };
 #[cfg(not(feature = "board-x86_64_generic_fetch_native"))]
 use sel4::with_ipc_buffer_mut;
@@ -545,12 +545,10 @@ fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<
 }
 
 fn recover_unfinished(abar: usize) {
-    let ci = read_u32(abar, PX_CI);
-    let tfd = read_u32(abar, PX_TFD);
-    match classify_slot(ci, tfd) {
-        SlotPoll::Waiting => stop_port(abar),
-        SlotPoll::Busy | SlotPoll::Finished => recover_task_file(abar, tfd),
-    }
+    // A timeout, `BSY` still set, or `ERR` all stop the port and clear
+    // `PxSERR`, `PxIS`, and the global `IS`. `Start` runs only when `BSY`
+    // and `DRQ` are clear. A stuck `BSY` or `DRQ` needs a COMRESET.
+    recover_task_file(abar, read_u32(abar, PX_TFD));
 }
 
 fn recover_task_file(abar: usize, tfd: u32) {
@@ -621,8 +619,9 @@ fn poll_pxci(abar: usize) -> bool {
             core::hint::spin_loop();
             continue;
         }
-        // A cleared slot that is still busy is not a timeout. The caller recovers it.
-        return classify_slot(ci, read_u32(abar, PX_TFD)) == SlotPoll::Finished;
+        // PIO data-in leaves DRQ set in the PIO Setup shadow. That transfer
+        // is done when BSY and ERR are clear. BSY still set is not a timeout.
+        return transfer_done(ci, read_u32(abar, PX_TFD));
     }
     false
 }

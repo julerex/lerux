@@ -13,7 +13,16 @@ module="$2"
 probe_id="$3"
 const_spec="$4"
 inv_spec="$5"
-root="$(cd "$spec_dir/../../.." && pwd)"
+# Specs sit at different depths under support/payload/verify.
+root="$spec_dir"
+while [[ ! -f "$root/support/payload/verify/agent/implicit/replay/Cargo.toml" ]]; do
+  parent="$(dirname "$root")"
+  if [[ "$parent" == "$root" ]]; then
+    echo "check: replay crate not found above $spec_dir" >&2
+    exit 2
+  fi
+  root="$parent"
+done
 replay="$root/support/payload/verify/agent/implicit/replay/Cargo.toml"
 jar_sum="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/lerux-tlc"

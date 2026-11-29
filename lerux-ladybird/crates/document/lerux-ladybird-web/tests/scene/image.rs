@@ -70,6 +70,37 @@ fn a_rejected_image_leaves_the_rest_of_the_page() {
 }
 
 #[test]
+fn link_activation_loads_the_image() {
+    let mut page = Page::new();
+    let loaded = page.navigate(url("https://host:8443/link.html"), |next| {
+        assert_eq!(next.path(), "/link.html");
+        Some("<title>link</title><p><a href=\"/image.html\">x</a></p>".into())
+    });
+    assert!(loaded);
+    assert!(page.focus_tab());
+    let mut images = 0u32;
+    assert!(page.activate(
+        |next| {
+            assert_eq!(next.path(), "/image.html");
+            Some("<title>image</title><img src=\"/grid.png\"><p>x</p>".into())
+        },
+        |next| {
+            images += 1;
+            assert_eq!(next.path(), "/grid.png");
+            Some(grid())
+        },
+    ));
+    assert_eq!(images, 1);
+    assert_eq!(page.document().title_text(), "image");
+
+    let mut bytes = vec![0u8; FRAME_BYTES];
+    let mut bitmap = Bitmap::frame(&mut bytes).expect("frame");
+    page.paint(&mut bitmap);
+    let line = bitmap.pixel_line().expect("sample");
+    assert_eq!(line.as_bytes(), b"pixel 05c809ff\n");
+}
+
+#[test]
 fn a_fragment_below_an_image_includes_the_image_height() {
     let empty = fragment_scroll(None);
     let tall = fragment_scroll(Some(40));

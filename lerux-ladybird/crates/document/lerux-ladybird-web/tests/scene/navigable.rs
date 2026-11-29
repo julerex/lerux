@@ -65,20 +65,28 @@ fn follow_a_link_then_a_fragment_without_a_second_load() {
     assert_eq!(page.scroll(), 0);
 
     let href = href_of(page.document()).to_string();
-    let loaded = page.follow(&href, |next| {
-        loads += 1;
-        assert_eq!(next.path(), "/second.html");
-        body_for(next.path())
-    });
+    let loaded = page.follow(
+        &href,
+        |next| {
+            loads += 1;
+            assert_eq!(next.path(), "/second.html");
+            body_for(next.path())
+        },
+        |_| None,
+    );
     assert!(loaded);
     assert_eq!(loads, 2);
     assert_eq!(page.document().title_text(), "two");
     assert_eq!(page.url().expect("url").path(), "/second.html");
 
-    let loaded = page.follow("#mark", |_next| {
-        loads += 1;
-        None
-    });
+    let loaded = page.follow(
+        "#mark",
+        |_next| {
+            loads += 1;
+            None
+        },
+        |_| None,
+    );
     assert!(loaded);
     assert_eq!(loads, 2);
     assert_eq!(page.url().expect("url").fragment(), Some("mark"));
@@ -168,9 +176,34 @@ fn enter_on_the_focused_link_loads_that_document() {
     });
     assert!(loaded);
     assert!(page.focus_tab());
-    assert!(page.activate(|next| {
-        (next.path() == "/child.html").then(|| "<title>child</title><p>x</p>".into())
-    }));
+    assert!(page.activate(
+        |next| (next.path() == "/child.html").then(|| "<title>child</title><p>x</p>".into()),
+        |_| None,
+    ));
+    assert_eq!(page.document().title_text(), "child");
+    assert_eq!(page.url().expect("url").path(), "/child.html");
+}
+
+#[test]
+fn enter_on_a_nested_inline_link_loads_that_document() {
+    let mut page = Page::new();
+    let loaded = page.navigate(url("https://host:8443/link.html"), |next| {
+        match next.path() {
+            "/link.html" => {
+                Some("<title>link</title><p><a href=\"/child.html\"><span>x</span></a></p>".into())
+            }
+            _ => None,
+        }
+    });
+    assert!(loaded);
+    assert!(page.focus_tab());
+    assert!(page.activate(
+        |next| {
+            assert_eq!(next.path(), "/child.html");
+            Some("<title>child</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
     assert_eq!(page.document().title_text(), "child");
     assert_eq!(page.url().expect("url").path(), "/child.html");
 }

@@ -134,7 +134,7 @@ fn on_command(page: &mut Page, queue: &mut TaskQueue) {
             page.focus_tab();
             return;
         }
-        if (byte == b'\r' || byte == b'\n') && page.activate(fetch) {
+        if (byte == b'\r' || byte == b'\n') && page.activate(fetch, load_image) {
             queue.enqueue(page.document());
             drain(page, queue);
         }

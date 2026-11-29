@@ -144,7 +144,14 @@ impl Page {
     }
 
     /// Activate the focused link when hit testing returns that link.
-    pub fn activate(&mut self, load: impl FnMut(&Url) -> Option<String>) -> bool {
+    ///
+    /// `image` loads each top-level `img` in the destination, the same way
+    /// [`Self::navigate_with`] does for an address-bar load.
+    pub fn activate(
+        &mut self,
+        load: impl FnMut(&Url) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
         let Some(index) = self.focus else {
             return false;
         };
@@ -159,19 +166,24 @@ impl Page {
         if !self.hit_is_link(index) {
             return false;
         }
-        self.follow(&href, load)
+        self.follow(&href, load, image)
     }
 
-    /// Resolve `href` against the current URL and [`Self::navigate`].
+    /// Resolve `href` against the current URL and [`Self::navigate_with`].
     #[must_use]
-    pub fn follow(&mut self, href: &str, load: impl FnMut(&Url) -> Option<String>) -> bool {
+    pub fn follow(
+        &mut self,
+        href: &str,
+        load: impl FnMut(&Url) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
         let Some(base) = self.url.clone() else {
             return false;
         };
         let Ok(next) = Url::parse(href, Some(&base)) else {
             return false;
         };
-        self.navigate(next, load)
+        self.navigate_with(next, load, image)
     }
 
     /// Paint the top-level document, then the child inside the iframe box.

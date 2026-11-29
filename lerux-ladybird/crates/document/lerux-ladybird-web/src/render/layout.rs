@@ -207,7 +207,7 @@ fn layout_contents<'s, 'd>(
     color: Color,
     images: &[(usize, i32, i32)],
 ) -> (Vec<LayoutBox<'s, 'd>>, i32) {
-    let pieces = pieces(nodes, color, None);
+    let pieces = pieces(nodes, color, None, None);
     if pieces.iter().any(Piece::is_block) {
         place_blocks(
             &block_flows(&pieces),
@@ -224,10 +224,11 @@ fn layout_contents<'s, 'd>(
 fn pieces<'s, 'd>(
     nodes: &'s [StyledNode<'d>],
     color: Color,
+    link: Option<usize>,
     owner: Option<usize>,
 ) -> Vec<Piece<'s, 'd>> {
     let mut pieces = Vec::new();
-    collect_pieces(nodes, &mut pieces, color, owner);
+    collect_pieces(nodes, &mut pieces, color, link, owner);
     pieces
 }
 
@@ -235,6 +236,7 @@ fn collect_pieces<'s, 'd>(
     nodes: &'s [StyledNode<'d>],
     pieces: &mut Vec<Piece<'s, 'd>>,
     color: Color,
+    link: Option<usize>,
     owner: Option<usize>,
 ) {
     for node in nodes {
@@ -242,23 +244,37 @@ fn collect_pieces<'s, 'd>(
             StyledNode::Text(text) => pieces.push(Piece::Text(ColoredText {
                 text: text.data(),
                 color,
-                element: owner,
+                // A link stays the hit target when its text sits in a nested inline.
+                element: link.or(owner),
             })),
-            StyledNode::Element(element) => push_element(element, pieces),
+            StyledNode::Element(element) => push_element(element, pieces, link),
         }
     }
 }
 
-fn push_element<'s, 'd>(element: &'s StyledElement<'d>, pieces: &mut Vec<Piece<'s, 'd>>) {
+fn push_element<'s, 'd>(
+    element: &'s StyledElement<'d>,
+    pieces: &mut Vec<Piece<'s, 'd>>,
+    link: Option<usize>,
+) {
     match element.style().display() {
         Display::None => {}
         Display::Block => pieces.push(Piece::Block(element)),
-        Display::Inline => collect_pieces(
-            element.children(),
-            pieces,
-            element.style().color(),
-            Some(element.element().index()),
-        ),
+        Display::Inline => {
+            let index = element.element().index();
+            let link = if element.element().name() == "a" && element.element().href().is_some() {
+                Some(index)
+            } else {
+                link
+            };
+            collect_pieces(
+                element.children(),
+                pieces,
+                element.style().color(),
+                link,
+                Some(index),
+            );
+        }
     }
 }
 

@@ -155,14 +155,14 @@ extern "C" fn worker() {
 }
 
 fn show_paint() {
-    let gen = control_page().paint_gen;
-    if gen == SEEN_PAINT.load(Ordering::Relaxed) {
+    let generation = control_page().paint_gen;
+    if generation == SEEN_PAINT.load(Ordering::Relaxed) {
         return;
     }
     let Some(title) = painted_title() else {
         return;
     };
-    SEEN_PAINT.store(gen, Ordering::Relaxed);
+    SEEN_PAINT.store(generation, Ordering::Relaxed);
     let pixel = sampled_line();
     if control_page().script_error() {
         emit(b"script err\n");

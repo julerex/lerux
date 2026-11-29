@@ -143,10 +143,7 @@ fn copy_frame() {
 
 fn paint_address(text: &[u8]) {
     let bytes = unsafe {
-        core::slice::from_raw_parts_mut(
-            gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8,
-            SCANOUT_BYTES,
-        )
+        core::slice::from_raw_parts_mut(gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8, SCANOUT_BYTES)
     };
     let Some(mut bitmap) = Bitmap::new(bytes, FRAME_WIDTH, SCANOUT_HEIGHT) else {
         return;

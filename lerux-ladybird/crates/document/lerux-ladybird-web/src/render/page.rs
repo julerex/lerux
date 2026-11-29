@@ -235,7 +235,9 @@ fn collect_links(nodes: Children<'_>, links: &mut Vec<(usize, String)>) {
         let Node::Element(element) = node else {
             continue;
         };
-        if element.name() == "a" && let Some(href) = element.href() {
+        if element.name() == "a"
+            && let Some(href) = element.href()
+        {
             links.push((element.index(), String::from(href)));
         }
         collect_links(element.children(), links);

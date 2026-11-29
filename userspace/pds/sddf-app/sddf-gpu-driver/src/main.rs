@@ -16,13 +16,9 @@ use lerux_logging::{debug, log};
 use lerux_sddf::{
     gpu_dequeue_req, gpu_enqueue_resp, gpu_events_set_display_info, gpu_events_t, gpu_formats_t,
     gpu_image::{
-        DRIVER_IRQ_CHANNEL, DRIVER_VIRT_CHANNEL, GPU_CLIENT_DATA_VADDR,
-        #[cfg(not(feature = "board-qemu_virt_aarch64_ladybird"))]
-        GPU_CLIENT_DATA_SIZE,
-        #[cfg(feature = "board-qemu_virt_aarch64_ladybird")]
-        GPU_CLIENT_DATA_SIZE_LADYBIRD,
-        GPU_DRIVER_DATA_VADDR, GPU_DRIVER_DMA_SIZE, GPU_DRIVER_EVENTS_VADDR, GPU_DRIVER_REQ_VADDR,
-        GPU_DRIVER_RESP_VADDR, GPU_QUEUE_CAPACITY, GPU_REGION_SIZE,
+        DRIVER_IRQ_CHANNEL, DRIVER_VIRT_CHANNEL, GPU_CLIENT_DATA_VADDR, GPU_DRIVER_DATA_VADDR,
+        GPU_DRIVER_DMA_SIZE, GPU_DRIVER_EVENTS_VADDR, GPU_DRIVER_REQ_VADDR, GPU_DRIVER_RESP_VADDR,
+        GPU_QUEUE_CAPACITY, GPU_REGION_SIZE,
     },
     gpu_queue_full_resp, gpu_queue_handle_t, gpu_queue_init, gpu_rect_t, gpu_req_code_t,
     gpu_req_resource_attach_backing_t, gpu_req_resource_create_2d_t, gpu_req_resource_flush_t,
@@ -33,14 +29,15 @@ use lerux_sddf::{
 
 mod mmio;
 
-#[cfg(not(feature = "board-qemu_virt_aarch64_ladybird"))]
 fn client_data_limit() -> u64 {
-    GPU_CLIENT_DATA_SIZE
-}
-
-#[cfg(feature = "board-qemu_virt_aarch64_ladybird")]
-fn client_data_limit() -> u64 {
-    GPU_CLIENT_DATA_SIZE_LADYBIRD
+    #[cfg(feature = "board-qemu_virt_aarch64_ladybird")]
+    {
+        lerux_sddf::gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD
+    }
+    #[cfg(not(feature = "board-qemu_virt_aarch64_ladybird"))]
+    {
+        lerux_sddf::gpu_image::GPU_CLIENT_DATA_SIZE
+    }
 }
 
 #[derive(Clone, Copy)]

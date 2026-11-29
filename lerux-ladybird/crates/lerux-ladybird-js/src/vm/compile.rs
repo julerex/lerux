@@ -293,8 +293,11 @@ impl Cx {
     }
 
     fn load_name(&mut self, text: &str) -> Result<(), Error> {
-        if let Ok(place) = self.resolve(text) {
-            return match place {
+        // A declared name that is not ready is a temporal dead zone. That
+        // error has to reach the caller. Only a name that is not declared at
+        // all may compile as a host call.
+        if self.lookup(text).is_ok() {
+            return match self.resolve(text)? {
                 Place::Local(slot) => self.emit(Instr::Load(slot)),
                 Place::Up(index) => self.emit(Instr::LoadUp(index)),
             };

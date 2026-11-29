@@ -300,6 +300,30 @@ pub const fn port_may_start(tfd: u32) -> bool {
     tfd & (TFD_BSY | TFD_DRQ) == 0
 }
 
+/// The port may be started for a new command.
+///
+/// A set `PxCI` bit survives clearing `PxCMD.ST`. Starting the port again
+/// issues that command into the bounce buffer. The slot must be clear, and
+/// [`port_may_start`] must be true.
+#[must_use]
+pub const fn port_may_issue(ci: u32, tfd: u32) -> bool {
+    ci & 1 == 0 && port_may_start(tfd)
+}
+
+/// Recovery when [`transfer_done`] is false.
+///
+/// A set slot bit is a timeout. The sequence stops the port and clears the
+/// error and interrupt registers, and it does not start the port. A cleared
+/// slot uses [`task_file_recovery`].
+#[must_use]
+pub const fn unfinished_recovery(ci: u32, tfd: u32) -> &'static [PortStep] {
+    if ci & 1 != 0 {
+        BUSY_RECOVERY
+    } else {
+        task_file_recovery(tfd)
+    }
+}
+
 /// What one sample of `PxCI` and `PxTFD` means for the command slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotPoll {
@@ -404,6 +428,25 @@ mod tests {
         assert!(!transfer_done(0, drq_err));
         assert!(!port_may_start(drq_err));
         assert_recovery_without_start(drq_err);
+    }
+
+    #[test]
+    fn timeout_does_not_restart_an_outstanding_slot() {
+        for tfd in [0, TFD_ERR, TFD_DRQ, TFD_BSY, TFD_ERR | TFD_DRQ] {
+            assert_eq!(classify_slot(1, tfd), SlotPoll::Waiting);
+            assert!(!transfer_done(1, tfd));
+            assert!(!port_may_issue(1, tfd));
+            let steps = unfinished_recovery(1, tfd);
+            assert!(steps.contains(&PortStep::Stop));
+            assert!(steps.contains(&PortStep::ClearSerr));
+            assert!(steps.contains(&PortStep::ClearIs));
+            assert!(steps.contains(&PortStep::ClearGlobalIs));
+            assert!(!steps.contains(&PortStep::Start));
+        }
+        assert!(port_may_start(0));
+        assert!(!port_may_issue(1, 0));
+        assert!(unfinished_recovery(0, TFD_ERR).contains(&PortStep::Start));
+        assert!(port_may_issue(0, TFD_ERR));
     }
 
     #[test]

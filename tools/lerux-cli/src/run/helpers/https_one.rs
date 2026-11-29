@@ -199,24 +199,21 @@ fn length_prefixed(content_type: &[u8], body: &[u8]) -> Vec<u8> {
 }
 
 fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
-    let (dir, name) = match url_path {
-        b"/fixture.html" => ("browser", "fixture.html"),
-        b"/paint.html" => ("browser", "paint.html"),
-        b"/frames.html" => ("browser", "frames.html"),
-        b"/child.html" => ("browser", "child.html"),
-        b"/image.html" => ("browser", "image.html"),
-        b"/grid.png" => ("browser", "grid.png"),
-        b"/smoke.lrw" => ("prog", "smoke.lrw"),
+    let relative = match url_path {
+        b"/fixture.html" => "support/payload/fixtures/browser/html/fixture.html",
+        b"/paint.html" => "support/payload/fixtures/browser/html/paint.html",
+        b"/frames.html" => "support/payload/fixtures/browser/html/frames.html",
+        b"/child.html" => "support/payload/fixtures/browser/html/child.html",
+        b"/image.html" => "support/payload/fixtures/browser/html/image.html",
+        b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
+        b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
         _ => return Ok(Vec::new()),
     };
-    load_support_file(dir, name)
+    load_support_file(relative)
 }
 
-fn load_support_file(dir: &str, name: &str) -> Result<Vec<u8>> {
-    let path = crate::process::repo_root()?
-        .join("support")
-        .join(dir)
-        .join(name);
+fn load_support_file(relative: &str) -> Result<Vec<u8>> {
+    let path = crate::process::repo_root()?.join(relative);
     std::fs::read(&path).with_context(|| format!("read {}", path.display()))
 }
 
@@ -329,5 +326,30 @@ mod tests {
             .any(|w| w == b"Content-Length: 0"));
         assert!(r.ends_with(b"\r\n\r\n"));
         assert!(!r.windows(b"unused".len()).any(|w| w == b"unused"));
+    }
+
+    #[test]
+    fn mapped_fixture_paths_load_from_support() {
+        for path in [
+            b"/fixture.html".as_slice(),
+            b"/paint.html",
+            b"/frames.html",
+            b"/child.html",
+            b"/image.html",
+            b"/grid.png",
+            b"/smoke.lrw",
+        ] {
+            let bytes = load_browser_path(path)
+                .unwrap_or_else(|err| panic!("load {}: {err:#}", String::from_utf8_lossy(path)));
+            assert!(
+                !bytes.is_empty(),
+                "empty fixture for {}",
+                String::from_utf8_lossy(path)
+            );
+        }
+        assert!(load_browser_path(b"/grid.png")
+            .expect("grid.png")
+            .starts_with(b"\x89PNG"));
+        assert!(load_browser_path(b"/nope").expect("unmapped").is_empty());
     }
 }

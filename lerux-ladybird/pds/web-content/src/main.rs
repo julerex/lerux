@@ -164,7 +164,7 @@ fn drain(page: &mut Page, queue: &mut TaskQueue) {
                     return;
                 };
                 page.paint(&mut bitmap);
-                let location = page.url().map(|url| url.to_string()).unwrap_or_default();
+                let location = page.url().map(ToString::to_string).unwrap_or_default();
                 publish(
                     page.document().title_text().as_bytes(),
                     failed,

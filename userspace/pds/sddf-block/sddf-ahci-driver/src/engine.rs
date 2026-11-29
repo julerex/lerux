@@ -1,8 +1,9 @@
 use core::ptr;
 
 use lerux_machine::{
-    msi_data, task_file_recovery, AhciMap, AtaModel, Claimed, PortStep, Unclaimed,
-    AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET, MSI_ADDRESS, TFD_ERR,
+    classify_slot, msi_data, port_may_start, task_file_recovery, AhciMap, AtaModel, Claimed,
+    PortStep, SlotPoll, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET,
+    MSI_ADDRESS, TFD_ERR,
 };
 #[cfg(not(feature = "board-x86_64_generic_fetch_native"))]
 use sel4::with_ipc_buffer_mut;
@@ -522,14 +523,17 @@ fn identify_device(
 }
 
 fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<(), ()> {
-    if read_u32(abar, PX_CMD) & (1 << 15) == 0 && !start_port(abar) {
+    // A stopped port with BSY or DRQ set needs a COMRESET. Starting it hangs the next read.
+    if read_u32(abar, PX_CMD) & (1 << 15) == 0
+        && (!port_may_start(read_u32(abar, PX_TFD)) || !start_port(abar))
+    {
         return Err(());
     }
     let byte_count = usize::from(cmd.sectors) * 512;
     build_command(dma_vaddr, dma_phys, cmd, byte_count);
     write_u32(abar, PX_CI, 1);
     if !poll_pxci(abar) {
-        stop_port(abar);
+        recover_unfinished(abar);
         return Err(());
     }
     let tfd = read_u32(abar, PX_TFD);
@@ -538,6 +542,15 @@ fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<
         return Err(());
     }
     Ok(())
+}
+
+fn recover_unfinished(abar: usize) {
+    let ci = read_u32(abar, PX_CI);
+    let tfd = read_u32(abar, PX_TFD);
+    match classify_slot(ci, tfd) {
+        SlotPoll::Waiting => stop_port(abar),
+        SlotPoll::Busy | SlotPoll::Finished => recover_task_file(abar, tfd),
+    }
 }
 
 fn recover_task_file(abar: usize, tfd: u32) {
@@ -603,10 +616,13 @@ fn build_command(dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd, byte_count: usize
 
 fn poll_pxci(abar: usize) -> bool {
     for _ in 0..PXCI_POLL {
-        if read_u32(abar, PX_CI) & 1 == 0 {
-            return read_u32(abar, PX_TFD) & 0x80 == 0;
+        let ci = read_u32(abar, PX_CI);
+        if ci & 1 != 0 {
+            core::hint::spin_loop();
+            continue;
         }
-        core::hint::spin_loop();
+        // A cleared slot that is still busy is not a timeout. The caller recovers it.
+        return classify_slot(ci, read_u32(abar, PX_TFD)) == SlotPoll::Finished;
     }
     false
 }

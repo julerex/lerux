@@ -283,14 +283,46 @@ const BUSY_RECOVERY: &[PortStep] = &[
 ///
 /// `PxTFD` is not write-1-to-clear. The device clears `ERR` on a later command.
 /// Software stops the port, clears `PxSERR` and `PxIS`, and starts the port
-/// again only when `BSY` and `DRQ` are both clear. A set `BSY` or `DRQ` needs
-/// a COMRESET, which this sequence does not issue.
+/// again only when [`port_may_start`] is true. A set `BSY` or `DRQ` needs a
+/// COMRESET, which this sequence does not issue.
 #[must_use]
 pub const fn task_file_recovery(tfd: u32) -> &'static [PortStep] {
-    if tfd & (TFD_BSY | TFD_DRQ) == 0 {
+    if port_may_start(tfd) {
         IDLE_RECOVERY
     } else {
         BUSY_RECOVERY
+    }
+}
+
+/// AHCI 1.3.1 forbids `PxCMD.ST` while `BSY` or `DRQ` is set.
+#[must_use]
+pub const fn port_may_start(tfd: u32) -> bool {
+    tfd & (TFD_BSY | TFD_DRQ) == 0
+}
+
+/// What one sample of `PxCI` and `PxTFD` means for the command slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotPoll {
+    /// The slot bit is still set.
+    Waiting,
+    /// The slot bit cleared and `BSY` or `DRQ` is still set.
+    Busy,
+    /// The slot bit cleared and the device is idle.
+    Finished,
+}
+
+/// Classify the slot the way `poll_pxci` does.
+///
+/// A cleared slot with `BSY` or `DRQ` is [`SlotPoll::Busy`], not a timeout.
+/// Recovery uses that same task-file value, and the next command must not start.
+#[must_use]
+pub const fn classify_slot(ci: u32, tfd: u32) -> SlotPoll {
+    if ci & 1 != 0 {
+        SlotPoll::Waiting
+    } else if port_may_start(tfd) {
+        SlotPoll::Finished
+    } else {
+        SlotPoll::Busy
     }
 }
 
@@ -334,7 +366,9 @@ mod tests {
 
     #[test]
     fn busy_task_file_error_does_not_restart() {
-        for tfd in [TFD_ERR | TFD_BSY, TFD_ERR | TFD_DRQ] {
+        for tfd in [TFD_ERR | TFD_BSY, TFD_ERR | TFD_DRQ, TFD_BSY, TFD_DRQ] {
+            assert_eq!(classify_slot(0, tfd), SlotPoll::Busy);
+            assert!(!port_may_start(tfd));
             let steps = task_file_recovery(tfd);
             assert!(steps.contains(&PortStep::Stop));
             assert!(steps.contains(&PortStep::ClearSerr));
@@ -342,6 +376,14 @@ mod tests {
             assert!(steps.contains(&PortStep::ClearGlobalIs));
             assert!(!steps.contains(&PortStep::Start));
         }
+    }
+
+    #[test]
+    fn idle_error_matches_a_finished_slot() {
+        assert_eq!(classify_slot(0, TFD_ERR), SlotPoll::Finished);
+        assert!(port_may_start(TFD_ERR));
+        assert!(task_file_recovery(TFD_ERR).contains(&PortStep::Start));
+        assert_eq!(classify_slot(1, TFD_ERR | TFD_BSY), SlotPoll::Waiting);
     }
 
     #[test]

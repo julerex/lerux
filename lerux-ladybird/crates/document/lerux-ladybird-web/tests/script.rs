@@ -116,14 +116,13 @@ fn wasm_export_sets_the_title() {
     queue.enqueue(page.document());
     let mut failed = false;
     while let Some(task) = queue.pop() {
-        if let Task::Script(source) = task {
-            if lerux_ladybird_web::run_dom_with(page.document_mut(), &source, |path| {
+        if let Task::Script(source) = task
+            && lerux_ladybird_web::run_dom_with(page.document_mut(), &source, |path| {
                 (path == "/answer.wasm").then(|| wasm.to_vec())
             })
             .is_err()
-            {
-                failed = true;
-            }
+        {
+            failed = true;
         }
     }
     assert!(!failed);

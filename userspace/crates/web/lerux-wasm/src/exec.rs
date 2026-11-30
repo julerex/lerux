@@ -62,6 +62,38 @@ pub fn run<H: Imports + 'static>(wasm: &[u8], host: &mut H) -> Result<(), Error>
     Ok(())
 }
 
+/// Instantiate an unsigned page module and call one `i32` export.
+///
+/// This does not check a signature. The caller is the sandbox. A module that
+/// imports anything fails to instantiate. [`super::run`] and [`super::run_signed`]
+/// are unchanged.
+///
+/// # Errors
+///
+/// Returns [`Error::Module`] when `wasm` is not a module or an import cannot
+/// be linked. Returns [`Error::Export`] when `name` is missing or is not
+/// `() -> i32`. Returns [`Error::Trap`] when the export traps.
+#[inline(never)]
+pub fn call_i32(wasm: &[u8], name: &str) -> Result<i32, Error> {
+    let engine = Engine::default();
+    let module = Module::new(&engine, wasm).map_err(|_| Error::Module)?;
+    let mut store = Store::new(&engine, ());
+    let linker = Linker::new(&engine);
+    let instance = linker
+        .instantiate_and_start(&mut store, &module)
+        .map_err(|_| Error::Module)?;
+    let answer = instance
+        .get_typed_func::<(), i32>(&store, name)
+        .map_err(|_| Error::Export)?;
+    answer.call(&mut store, ()).map_err(|err| {
+        if err.as_trap_code().is_some() {
+            Error::Trap
+        } else {
+            Error::Module
+        }
+    })
+}
+
 fn log_import<H: Imports>(mut caller: Caller<'_, HostPtr<H>>, ptr: i32, len: i32) {
     let Some(bytes) = load_bytes(&caller, ptr, len) else {
         return;

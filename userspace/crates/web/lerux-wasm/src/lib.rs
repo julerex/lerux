@@ -18,7 +18,7 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
 mod exec;
 
-pub use exec::{render, run};
+pub use exec::{call_i32, render, run};
 
 /// ASCII magic at the start of a signed blob.
 pub const MAGIC: &[u8; 4] = b"LRW1";

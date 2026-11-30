@@ -4,7 +4,7 @@
 //! notification pump. A classic script runs after the tree is built and before
 //! paint. A failure leaves the document in place and is reported to the caller.
 
-use alloc::{collections::VecDeque, string::String};
+use alloc::{collections::VecDeque, format, string::String, vec::Vec};
 
 use lerux_ladybird_html::Document;
 use lerux_ladybird_js::{Error, Host, HostObject, Value};
@@ -60,10 +60,21 @@ const DOCUMENT_ID: u32 = 0;
 
 struct DomHost<'a> {
     document: &'a mut Document,
+    load: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
 }
 
 impl Host for DomHost<'_> {
     fn call(&mut self, this: Option<u32>, name: &str, args: &[Value]) -> Result<Value, Error> {
+        if this.is_none() && name == "wasm" {
+            let Some(Value::String(path)) = args.first() else {
+                return Err(Error::runtime());
+            };
+            let Some(bytes) = (self.load)(path) else {
+                return Err(Error::runtime());
+            };
+            let value = lerux_wasm::call_i32(&bytes, "answer").map_err(|_| Error::runtime())?;
+            return Ok(Value::String(format!("wasm {value}")));
+        }
         if this != Some(DOCUMENT_ID) || name != "getElementById" {
             return Err(Error::runtime());
         }
@@ -121,10 +132,30 @@ impl Host for DomHost<'_> {
 /// Returns [`Error`] when the script fails. `document` keeps the writes that
 /// happened before the failure.
 pub fn run_dom(document: &mut Document, source: &str) -> Result<Value, Error> {
-    let mut host = DomHost { document };
+    run_dom_with(document, source, |_| None)
+}
+
+/// [`run_dom`], and load WebAssembly bytes when the script calls `wasm(path)`.
+///
+/// The module is unsigned. `web_content` is the sandbox, so a page module does
+/// not carry the signature the program image requires.
+///
+/// # Errors
+///
+/// Returns [`Error`] when the script fails, including a missing module or an
+/// export that does not return an `i32`.
+pub fn run_dom_with(
+    document: &mut Document,
+    source: &str,
+    mut load: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Result<Value, Error> {
+    let mut host = DomHost {
+        document,
+        load: &mut load,
+    };
     lerux_ladybird_js::run_in(
         source,
-        &[],
+        &["wasm"],
         &[HostObject {
             name: "document",
             id: DOCUMENT_ID,

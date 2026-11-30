@@ -40,7 +40,7 @@ use lerux_ladybird_image::{
     PIXEL_VADDR, WEB_CONTENT_IMAGE_CHANNEL,
 };
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{run_dom, Page, Raster, Task, TaskQueue};
+use lerux_ladybird_web::{run_dom_with, Page, Raster, Task, TaskQueue};
 
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
 const FRAMES_URL: &str = "https://host:8443/frames.html";
@@ -155,7 +155,13 @@ fn drain(page: &mut Page, queue: &mut TaskQueue) {
     while let Some(task) = queue.pop() {
         match task {
             Task::Script(source) => {
-                if run_dom(page.document_mut(), &source).is_err() {
+                let base = page.url().cloned();
+                if run_dom_with(page.document_mut(), &source, |path| {
+                    let url = Url::parse(path, base.as_ref()).ok()?;
+                    fetch_bytes(&url)
+                })
+                .is_err()
+                {
                     failed = true;
                 }
             }

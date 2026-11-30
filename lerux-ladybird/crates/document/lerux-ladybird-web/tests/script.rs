@@ -106,6 +106,31 @@ document.title = \"scripted\";
 }
 
 #[test]
+fn wasm_export_sets_the_title() {
+    let wasm = include_bytes!("../../../../../support/payload/fixtures/browser/sample/answer.wasm");
+    let html = "<title>old</title><script>document.title = wasm(\"/answer.wasm\");</script>";
+    let mut page = lerux_ladybird_web::Page::new();
+    let url = lerux_ladybird_url::Url::parse("https://host:8443/wasm.html", None).expect("url");
+    assert!(page.navigate(url, |_| Some(html.into())));
+    let mut queue = TaskQueue::default();
+    queue.enqueue(page.document());
+    let mut failed = false;
+    while let Some(task) = queue.pop() {
+        if let Task::Script(source) = task {
+            if lerux_ladybird_web::run_dom_with(page.document_mut(), &source, |path| {
+                (path == "/answer.wasm").then(|| wasm.to_vec())
+            })
+            .is_err()
+            {
+                failed = true;
+            }
+        }
+    }
+    assert!(!failed);
+    assert_eq!(page.document().title_text(), "wasm 7");
+}
+
+#[test]
 fn raw_script_keeps_a_tag_as_text() {
     let document = Document::parse("<script>a<b>c</script>");
     assert_eq!(document.classic_scripts(), ["a<b>c"]);

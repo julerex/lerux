@@ -356,6 +356,8 @@ Out of scope: POST, file inputs, and a password field that accepts keys.
 
 **Exit:** Before any call into `wasmi`, this milestone records in this file whether a module that arrived in a page must be signed. The smoke then matches that record. The program image's signature check is unchanged.
 
+**Status note:** A module that arrives in a page is not signed. `web_content` is already the sandbox, so the bytes are instantiated as they are. The program image `qemu_virt_aarch64_program_sddf` still checks its signature before instantiate. Execution is `lerux-wasm` `call_i32` on the existing `wasmi` features `validate`, `prefer-btree-collections`, and `portable-dispatch`. `std`, `wat`, `memory64`, and `simd` stay off. The guest script calls `wasm("/answer.wasm")`, and the title line is `wasm` plus the exported `i32`.
+
 - The two choices to record: require a signature, as `qemu_virt_aarch64_program_sddf` does, or accept the page's bytes because `web_content` is already the sandbox. Write the choice and the reason into this milestone's status notes.
 - Execution goes through `lerux-wasm` and the `wasmi` features named in the rules. `web_content` does not gain a second engine.
 - A script in the subset can instantiate one module and call one exported function. The host test checks the return value. The guest smoke prints a pixel or a serial line that depends on that return value.

@@ -4,7 +4,9 @@
 //! The matcher compares the raw request-target. The method is ignored. A query
 //! on an otherwise matching path is a 404: `GET /fixture.html?q=hi` does not
 //! serve `/fixture.html`. One connection carries one response, then
-//! `Connection: close`. Eight connections, then the helper stops.
+//! `Connection: close`. Twelve connections, then the helper stops. The Ladybird
+//! smoke uses six during boot, then the address, the link, the form, and the
+//! form response.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -42,7 +44,7 @@ const NOT_FOUND: &[u8] =
 const GO: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /fixture.html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
 /// Joint interactive smoke may GET twice (retries). One-shot boards still work.
-const TURNS: usize = 8;
+const TURNS: usize = 12;
 
 pub fn https_one(port: u16) -> Result<()> {
     let config = server_config()?;

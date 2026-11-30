@@ -1270,6 +1270,7 @@ dependencies = [
  "lerux-ladybird-image",
  "lerux-ladybird-js",
  "lerux-ladybird-url",
+ "lerux-wasm",
 ]
 
 [[package]]

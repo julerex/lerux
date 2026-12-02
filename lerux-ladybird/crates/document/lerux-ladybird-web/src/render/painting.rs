@@ -93,8 +93,13 @@ impl<'s, 'd> PaintableTree<'s, 'd> {
 
     /// Paint the window whose top is `scroll` pixels down the layout.
     ///
-    /// A pixel above that line or below the frame is not drawn.
+    /// The frame is cleared to white first. A shifted box does not cover the
+    /// rows the previous paint left behind, and those rows would otherwise
+    /// keep that ink. A pixel above the window or below the frame is not drawn.
     pub fn paint_at(&self, bitmap: &mut Bitmap<'_>, scroll: i32) {
+        let width = i32::try_from(bitmap.width()).unwrap_or(0);
+        let height = i32::try_from(bitmap.height()).unwrap_or(0);
+        bitmap.fill_rect(Rect::new(0, 0, width, height), BitmapColor::WHITE);
         paint_background_and_border(&self.context.root, bitmap, scroll);
         paint_text(&self.context.root, bitmap, scroll);
         bitmap.set_opaque();

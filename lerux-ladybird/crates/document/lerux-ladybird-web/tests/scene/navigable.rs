@@ -555,6 +555,22 @@ fn a_wheel_step_moves_a_glyph_into_the_sample() {
     assert_eq!(after.as_deref(), Some("pixel ff0000ff\n"));
 }
 
+#[test]
+fn a_second_wheel_on_a_short_page_drops_the_old_ink() {
+    let mut session = Session::new();
+    let loaded = session.navigate(url("https://host:8443/short.html"), |_| {
+        Some("<html><body><title>short</title><p>x</p></body></html>".into())
+    });
+    assert!(loaded);
+    let mut storage = vec![0u8; FRAME_BYTES];
+    let mut bitmap = Bitmap::frame(&mut storage).expect("frame");
+    session.paint(&mut bitmap);
+    assert!(bitmap.pixel_line().is_some());
+    session.wheel();
+    session.paint(&mut bitmap);
+    assert!(bitmap.pixel_line().is_none());
+}
+
 fn sample(session: &Session) -> Option<String> {
     let mut storage = vec![0u8; FRAME_BYTES];
     let mut bitmap = Bitmap::frame(&mut storage).expect("frame");

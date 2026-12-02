@@ -1,0 +1,14 @@
+[package]
+name = "sddf-web-worker"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+lerux-cothread = { path = "../../../userspace/crates/queue/lerux-cothread" }
+lerux-ladybird-gfx = { path = "../../crates/lerux-ladybird-gfx" }
+lerux-ladybird-js = { path = "../../crates/lerux-ladybird-js" }
+sel4-microkit = { workspace = true }

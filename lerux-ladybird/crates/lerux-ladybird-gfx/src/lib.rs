@@ -16,6 +16,7 @@
 mod bitmap;
 mod control;
 mod font;
+mod worker;
 
 pub use bitmap::{
     Bitmap, Color, PixelLine, Rect, ADDRESS_BYTES, ADDRESS_ROWS, FRAME_BYTES, FRAME_HEIGHT,
@@ -28,3 +29,8 @@ pub use control::{
     WEB_CONTENT_PAINT_CHANNEL,
 };
 pub use font::{glyph, Glyph, GLYPH_HEIGHT, GLYPH_WIDTH};
+pub use worker::{
+    worker_page_zeroed, WorkerPage, WEB_CONTENT_WORKER_CHANNEL, WEB_WORKER_CHANNEL, WORKER_CAP,
+    WORKER_REGION, WORKER_REGION_SIZE, WORKER_STATE_ASK, WORKER_STATE_ERR, WORKER_STATE_IDLE,
+    WORKER_STATE_OK, WORKER_VADDR,
+};

@@ -58,13 +58,56 @@ impl Host for Hook {
 /// The document object id scripts see as `document`.
 const DOCUMENT_ID: u32 = 0;
 
+/// Host-object id of the one `Worker`. It is not a document node.
+const WORKER_OBJECT: u32 = u32::MAX;
+
+/// The one worker slot a page script can open.
+pub trait MessageSlot {
+    /// Take the slot. A second call while it is held returns false.
+    fn open(&mut self) -> bool;
+    /// Send `bytes` and return the same bytes from the worker.
+    fn exchange(&mut self, bytes: &[u8]) -> Option<Vec<u8>>;
+}
+
+/// A slot that rejects every constructor.
+pub struct ClosedSlot;
+
+impl MessageSlot for ClosedSlot {
+    fn open(&mut self) -> bool {
+        false
+    }
+
+    fn exchange(&mut self, _bytes: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+}
+
 struct DomHost<'a> {
     document: &'a mut Document,
     load: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    slot: &'a mut dyn MessageSlot,
 }
 
 impl Host for DomHost<'_> {
     fn call(&mut self, this: Option<u32>, name: &str, args: &[Value]) -> Result<Value, Error> {
+        if this.is_none() && name == "Worker" {
+            if !self.slot.open() {
+                return Err(Error::runtime());
+            }
+            return Ok(Value::Foreign(WORKER_OBJECT));
+        }
+        if this == Some(WORKER_OBJECT) && name == "postMessage" {
+            let Some(Value::String(text)) = args.first() else {
+                return Err(Error::runtime());
+            };
+            let Some(back) = self.slot.exchange(text.as_bytes()) else {
+                return Err(Error::runtime());
+            };
+            let Ok(text) = core::str::from_utf8(&back) else {
+                return Err(Error::runtime());
+            };
+            return Ok(Value::String(String::from(text)));
+        }
         if this.is_none() && name == "wasm" {
             let Some(Value::String(path)) = args.first() else {
                 return Err(Error::runtime());
@@ -149,13 +192,29 @@ pub fn run_dom_with(
     source: &str,
     mut load: impl FnMut(&str) -> Option<Vec<u8>>,
 ) -> Result<Value, Error> {
+    run_dom_worker(document, source, &mut load, &mut ClosedSlot)
+}
+
+/// [`run_dom_with`], and open the one worker slot when the script calls `Worker`.
+///
+/// # Errors
+///
+/// Returns [`Error`] when the script fails. A second `Worker` while the slot
+/// is held is a failure. The document is left as it was.
+pub fn run_dom_worker(
+    document: &mut Document,
+    source: &str,
+    load: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    slot: &mut dyn MessageSlot,
+) -> Result<Value, Error> {
     let mut host = DomHost {
         document,
-        load: &mut load,
+        load,
+        slot,
     };
     lerux_ladybird_js::run_in(
         source,
-        &["wasm"],
+        &["wasm", "Worker"],
         &[HostObject {
             name: "document",
             id: DOCUMENT_ID,

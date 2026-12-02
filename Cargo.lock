@@ -2385,6 +2385,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sddf-web-worker"
+version = "0.1.0"
+dependencies = [
+ "lerux-cothread",
+ "lerux-ladybird-gfx",
+ "lerux-ladybird-js",
+ "sel4-microkit",
+]
+
+[[package]]
 name = "sec1"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

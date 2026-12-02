@@ -185,6 +185,7 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         || path == b"/sent?q=x"
         || path == b"/wasm.html"
         || path == b"/answer.wasm"
+        || path == b"/worker.html"
     {
         return length_prefixed(b"text/html; charset=utf-8", file_body);
     }
@@ -223,6 +224,7 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/sent?q=x" => "support/payload/fixtures/browser/sent.html",
         b"/wasm.html" => "support/payload/fixtures/browser/sample/wasm.html",
         b"/answer.wasm" => "support/payload/fixtures/browser/sample/answer.wasm",
+        b"/worker.html" => "support/payload/fixtures/browser/sample/worker.html",
         b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
         b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
         _ => return Ok(Vec::new()),
@@ -360,6 +362,7 @@ mod tests {
             b"/sent?q=x",
             b"/wasm.html",
             b"/answer.wasm",
+            b"/worker.html",
             b"/grid.png",
             b"/smoke.lrw",
         ] {

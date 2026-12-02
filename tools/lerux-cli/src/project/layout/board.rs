@@ -161,22 +161,42 @@ pub fn format_system_var(value: &TomlValue) -> String {
 
 pub(crate) fn pd_crate_dir(root: &Path, name: &str) -> Option<PathBuf> {
     fn walk(dir: &Path, name: &str) -> Option<PathBuf> {
-        let direct = dir.join(name);
-        if direct.join("Cargo.toml").is_file() {
-            return Some(direct);
+        let named = dir.join(name);
+        if named.join("Cargo.toml").is_file() {
+            return Some(named);
         }
         let entries = std::fs::read_dir(dir).ok()?;
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir()
-                && let Some(found) = walk(&path, name)
-            {
+            if !path.is_dir() {
+                continue;
+            }
+            // Ladybird program names keep the `sddf-` prefix. The directory
+            // does not: `sddf-request-server` lives in `request-server`.
+            if package_name(&path).as_deref() == Some(name) {
+                return Some(path);
+            }
+            if let Some(found) = walk(&path, name) {
                 return Some(found);
             }
         }
         None
     }
     walk(&root.join("userspace/pds"), name).or_else(|| walk(&root.join("lerux-ladybird/pds"), name))
+}
+
+fn package_name(dir: &Path) -> Option<String> {
+    let manifest = dir.join("Cargo.toml");
+    if !manifest.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(manifest).ok()?;
+    let value = text.parse::<toml::Table>().ok()?;
+    value
+        .get("package")
+        .and_then(|pkg| pkg.get("name"))
+        .and_then(|name| name.as_str())
+        .map(str::to_string)
 }
 
 /// True when `crate_name` declares a `board-<board>` cargo feature, meaning
@@ -212,6 +232,34 @@ mod tests {
     fn ramfb_parses() {
         let q: QemuConfig = toml::from_str("ramfb = true").unwrap();
         assert!(q.ramfb);
+    }
+
+    #[test]
+    fn ladybird_desk_feature_uses_the_package_name() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert!(crate_has_board_feature(
+            &root,
+            "sddf-request-server",
+            "pc_z97_d3h_i217"
+        ));
+        assert!(!crate_has_board_feature(
+            &root,
+            "sddf-request-server",
+            "qemu_virt_aarch64_ladybird"
+        ));
+        assert!(crate_has_board_feature(
+            &root,
+            "sddf-browser-ui",
+            "pc_z97_d3h_i217"
+        ));
+        assert!(!crate_has_board_feature(
+            &root,
+            "sddf-browser-ui",
+            "qemu_virt_aarch64_ladybird"
+        ));
+        assert!(pd_crate_dir(&root, "sddf-request-server")
+            .expect("request server")
+            .ends_with("lerux-ladybird/pds/request-server"));
     }
 
     #[test]

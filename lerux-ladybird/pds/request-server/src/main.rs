@@ -137,15 +137,13 @@ fn serve() -> bool {
 
 enum Exchange {
     Done(bool),
-    Hop { status: u16, url: alloc::string::String },
+    Hop {
+        status: u16,
+        url: alloc::string::String,
+    },
 }
 
-fn exchange(
-    page: &mut RequestPage,
-    method: u32,
-    request_body: &[u8],
-    current: &str,
-) -> Exchange {
+fn exchange(page: &mut RequestPage, method: u32, request_body: &[u8], current: &str) -> Exchange {
     let Ok(load) = Load::parse(current) else {
         return Exchange::Done(false);
     };

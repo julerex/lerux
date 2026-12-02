@@ -17,6 +17,16 @@ fn a_post_comes_back_as_the_same_bytes() {
 }
 
 #[test]
+fn a_reply_replaces_the_posted_url() {
+    let mut page = worker_page_zeroed();
+    assert!(page.post(b"https://host/fixture.html"));
+    assert!(page.reply(b"<!DOCTYPE html>"));
+    assert!(!page.reply(b""));
+    assert!(page.finish_ok());
+    assert_eq!(page.message(), b"<!DOCTYPE html>");
+}
+
+#[test]
 fn a_second_worker_does_not_take_the_slot() {
     let mut page = worker_page_zeroed();
     assert!(page.occupy());

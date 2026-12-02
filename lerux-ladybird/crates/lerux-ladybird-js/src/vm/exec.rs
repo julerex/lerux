@@ -408,8 +408,22 @@ impl Vm {
         }
         let value = host.call(None, &name, &values)?;
         self.stack.truncate(callee_at);
+        if name == "fetch" {
+            return self.resolve_fetched(value);
+        }
         let data = self.import(value)?;
         self.push(data)
+    }
+
+    /// `fetch` returns a resolved promise. The host supplies the body string.
+    fn resolve_fetched(&mut self, value: Value) -> Result<(), Error> {
+        let Value::String(body) = value else {
+            return Err(Error::runtime());
+        };
+        let data = self.import(Value::String(body))?;
+        self.maybe_gc();
+        let id = self.heap.alloc_promise(false, data)?;
+        self.push(Data::Promise(id))
     }
 
     fn call_eval(

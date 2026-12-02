@@ -60,6 +60,12 @@ pub const REQUEST_NET_RX_CHANNEL: u8 = 1;
 /// Network transmit channel on `request_server`.
 pub const REQUEST_NET_TX_CHANNEL: u8 = 2;
 
+/// Fetch notification on `web_worker`. The message channel stays 0.
+pub const WEB_WORKER_FETCH_CHANNEL: u8 = 1;
+
+/// Fetch notification on `request_server` from `web_worker`.
+pub const REQUEST_SERVER_WORKER_CHANNEL: u8 = 3;
+
 const _: () = assert!(REQUEST_REGION_SIZE == 0x1000);
 const _: () = assert!(BODY_CAP == 0x1_0000);
 const _: () = assert!(BODY_VADDR == REQUEST_VADDR + REQUEST_REGION_SIZE as u64);
@@ -95,6 +101,24 @@ pub const fn request_page_zeroed() -> RequestPage {
 }
 
 impl RequestPage {
+    /// Prepare a GET when no load is already in flight.
+    ///
+    /// [`REQUEST_STATE_ASK`] refuses the call and leaves the page unchanged.
+    /// This does not store [`REQUEST_STATE_ASK`]. The caller publishes that
+    /// state after a release fence.
+    #[must_use]
+    pub fn prepare_get(&mut self, url: &[u8]) -> bool {
+        if self.state == REQUEST_STATE_ASK {
+            return false;
+        }
+        self.set_url(url)
+    }
+
+    /// Return the page to idle after the caller has copied the body.
+    pub fn release(&mut self) {
+        self.state = REQUEST_STATE_IDLE;
+    }
+
     /// Copy `url` into the page, select GET, and clear both body lengths.
     ///
     /// An empty URL or a URL longer than [`URL_CAP`] is refused and the page
@@ -195,4 +219,14 @@ impl RequestPage {
     pub fn body_len(&self) -> usize {
         usize::try_from(self.body_len).unwrap_or(0).min(BODY_CAP)
     }
+}
+
+/// The first line of a response body, without the trailing break.
+#[must_use]
+pub fn first_line(body: &[u8]) -> &[u8] {
+    let end = body
+        .iter()
+        .position(|byte| *byte == b'\n' || *byte == b'\r')
+        .unwrap_or(body.len());
+    &body[..end]
 }

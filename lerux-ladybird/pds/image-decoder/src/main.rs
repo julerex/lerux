@@ -21,8 +21,8 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_image::{
-    decode_png, ImagePage, ENCODED_CAP, ENCODED_VADDR, IMAGE_DECODER_CHANNEL, IMAGE_STATE_ASK,
-    IMAGE_STATE_ERR, IMAGE_STATE_OK, IMAGE_VADDR, PIXEL_CAP, PIXEL_VADDR,
+    decode_jpeg, decode_png, ImagePage, ENCODED_CAP, ENCODED_VADDR, IMAGE_DECODER_CHANNEL,
+    IMAGE_STATE_ASK, IMAGE_STATE_ERR, IMAGE_STATE_OK, IMAGE_VADDR, PIXEL_CAP, PIXEL_VADDR,
 };
 
 const STACK_SIZE: usize = 0x4000;
@@ -87,7 +87,7 @@ fn decode_one() -> bool {
         return false;
     }
     let encoded = encoded_region()[..len].to_vec();
-    let Ok(image) = decode_png(&encoded) else {
+    let Some(image) = decoded(&encoded) else {
         return false;
     };
     let pixels = image.pixels();
@@ -98,6 +98,14 @@ fn decode_one() -> bool {
     page.width = image.width();
     page.height = image.height();
     true
+}
+
+fn decoded(encoded: &[u8]) -> Option<lerux_ladybird_image::Image> {
+    if encoded.starts_with(&[0xff, 0xd8]) {
+        decode_jpeg(encoded).ok()
+    } else {
+        decode_png(encoded).ok()
+    }
 }
 
 fn finish(ok: bool) {

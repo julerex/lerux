@@ -5,13 +5,13 @@
 //! `POST /posted` which requires the body `q=x`. A query on an otherwise
 //! matching path is a 404: `GET /fixture.html?q=hi` does not serve
 //! `/fixture.html`. One connection carries one response, then
-//! `Connection: close`. Thirty connections, then the helper stops. The Ladybird
+//! `Connection: close`. Thirty-two connections, then the helper stops. The Ladybird
 //! smoke uses six during boot, then the link, the followed link, the GET form,
 //! the GET response, the POST form, the POST response, the cookie, the cookie
 //! echo, the redirect and the fixture it names, the WebAssembly page, its
 //! module, the worker, the tab page, the document that page opens, the press
 //! page, the document that press loads, the tall page, the flex page, and the
-//! grid page.
+//! grid page, then the JPEG page and its image.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -56,7 +56,7 @@ const GO: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /fixture.html\r\nContent-Len
 const COOKIE_KEY: &[u8] = b"cookie:";
 
 /// Joint interactive smoke may GET twice (retries). One-shot boards still work.
-const TURNS: usize = 30;
+const TURNS: usize = 32;
 
 pub fn https_one(port: u16) -> Result<()> {
     let config = server_config()?;
@@ -285,11 +285,15 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         || path == b"/tall.html"
         || path == b"/flex.html"
         || path == b"/grid.html"
+        || path == b"/jpeg.html"
     {
         return length_prefixed(b"text/html; charset=utf-8", file_body);
     }
     if path == b"/grid.png" {
         return length_prefixed(b"image/png", file_body);
+    }
+    if path == b"/dot.jpg" {
+        return length_prefixed(b"image/jpeg", file_body);
     }
     if path == b"/smoke.lrw" {
         return length_prefixed(b"application/octet-stream", file_body);
@@ -375,6 +379,8 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/tall.html" => "support/payload/fixtures/browser/tabs/tall.html",
         b"/flex.html" => "support/payload/fixtures/browser/tabs/flex.html",
         b"/grid.html" => "support/payload/fixtures/browser/tabs/grid.html",
+        b"/jpeg.html" => "support/payload/fixtures/browser/sample/jpeg/jpeg.html",
+        b"/dot.jpg" => "support/payload/fixtures/browser/sample/jpeg/dot.jpg",
         b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
         b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
         _ => return Ok(Vec::new()),
@@ -563,6 +569,8 @@ mod tests {
             b"/tall.html",
             b"/flex.html",
             b"/grid.html",
+            b"/jpeg.html",
+            b"/dot.jpg",
             b"/grid.png",
             b"/smoke.lrw",
         ] {

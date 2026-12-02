@@ -62,8 +62,8 @@ COPY userspace/crates /work/userspace/crates
 COPY lerux-ladybird/crates /work/lerux-ladybird/crates
 COPY lerux-ladybird/pds /work/lerux-ladybird/pds
 # lerux-cli builds lerux-ladybird-image. That crate embeds these two files.
-COPY support/payload/fixtures/browser/sample/lenna.html /work/support/payload/fixtures/browser/sample/lenna.html
-COPY support/payload/fixtures/browser/sample/lenna.png /work/support/payload/fixtures/browser/sample/lenna.png
+COPY support/payload/fixtures/browser/sample/lenna/lenna.html /work/support/payload/fixtures/browser/sample/lenna/lenna.html
+COPY support/payload/fixtures/browser/sample/lenna/lenna.png /work/support/payload/fixtures/browser/sample/lenna/lenna.png
 COPY Cargo.toml /work/Cargo.toml
 COPY Cargo.lock /work/Cargo.lock
 WORKDIR /work

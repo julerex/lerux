@@ -11,6 +11,8 @@ workspace = true
 [features]
 default = []
 webpki-roots = ["dep:webpki-roots"]
+# Mozilla roots only. The desk image uses this. The smoke authority stays out.
+public-roots = ["webpki-roots"]
 
 [dependencies]
 webpki-roots = { version = "0.26", default-features = false, optional = true }

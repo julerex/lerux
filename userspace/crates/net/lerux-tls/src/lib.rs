@@ -14,9 +14,11 @@ use core::{
     time::Duration,
 };
 
+#[cfg(not(feature = "public-roots"))]
+use rustls::pki_types::CertificateDer;
 use rustls::{
     client::UnbufferedClientConnection,
-    pki_types::{CertificateDer, ServerName, UnixTime},
+    pki_types::{ServerName, UnixTime},
     unbuffered::{ConnectionState, EncodeError, UnbufferedStatus},
     ClientConfig, RootCertStore,
 };
@@ -55,7 +57,10 @@ pub struct ClientSession {
 }
 
 impl ClientSession {
-    /// Start a client toward `server_name` (SNI), trusting the smoke CA.
+    /// Start a client toward `server_name` (SNI).
+    ///
+    /// The trust store is the smoke certificate authority. With `public-roots`
+    /// it is the Mozilla roots, and that authority is not installed.
     ///
     /// # Errors
     ///
@@ -294,6 +299,8 @@ fn store_config(slot: &ConfigSlot) -> Result<Arc<ClientConfig>, TlsError> {
 fn build_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     let provider = crypto_provider();
     let mut roots = RootCertStore::empty();
+    // The published smoke key must not be a trust anchor on the desk image.
+    #[cfg(not(feature = "public-roots"))]
     roots
         .add(CertificateDer::from(SMOKE_CA_DER.to_vec()))
         .map_err(|_| TlsError)?;
@@ -370,10 +377,9 @@ mod tests {
 
     use super::*;
     use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection};
-    use std::{
-        io::{Read, Write},
-        vec,
-    };
+    #[cfg(not(feature = "public-roots"))]
+    use std::io::{Read, Write};
+    use std::vec;
 
     fn server_config() -> Arc<ServerConfig> {
         let cert_pem = include_bytes!(concat!(
@@ -402,6 +408,7 @@ mod tests {
         )
     }
 
+    #[cfg(not(feature = "public-roots"))]
     fn pump(client: &mut ClientSession, server: &mut ServerConnection) -> Status {
         for _ in 0..64 {
             let status = client.drive().expect("drive");
@@ -430,6 +437,7 @@ mod tests {
         panic!("handshake did not finish")
     }
 
+    #[cfg(not(feature = "public-roots"))]
     #[test]
     fn smoke_ca_handshake_and_appdata() {
         let mut client = ClientSession::new("host").expect("client");
@@ -458,7 +466,40 @@ mod tests {
         assert_eq!(&plain[..n], b"pong");
     }
 
-    #[cfg(feature = "webpki-roots")]
+    #[cfg(feature = "public-roots")]
+    #[test]
+    fn public_roots_reject_the_smoke_authority() {
+        assert!(!webpki_roots::TLS_SERVER_ROOTS.is_empty());
+        let mut client = ClientSession::new("host").expect("client");
+        let mut server = ServerConnection::new(server_config()).expect("server conn");
+        for _ in 0..64 {
+            match client.drive() {
+                Err(_) | Ok(Status::Closed) => return,
+                Ok(Status::Connected) => panic!("smoke authority was accepted"),
+                Ok(Status::WantSend) => {
+                    let out = client.take_outgoing();
+                    if !out.is_empty() {
+                        server
+                            .read_tls(&mut out.as_slice())
+                            .expect("server read_tls");
+                        let _ = server.process_new_packets();
+                    }
+                }
+                Ok(Status::WantRecv) => {
+                    let mut buf = vec![0u8; OUT_BUF];
+                    match server.write_tls(&mut buf.as_mut_slice()) {
+                        Ok(0) => {}
+                        Ok(n) => client.feed_incoming(&buf[..n]),
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                        Err(e) => panic!("server write_tls: {e}"),
+                    }
+                }
+            }
+        }
+        panic!("smoke authority was not rejected");
+    }
+
+    #[cfg(all(feature = "webpki-roots", not(feature = "public-roots")))]
     #[test]
     fn roots_share_one_store_with_the_smoke_ca() {
         assert!(!webpki_roots::TLS_SERVER_ROOTS.is_empty());

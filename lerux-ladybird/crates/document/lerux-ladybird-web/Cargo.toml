@@ -10,6 +10,7 @@ lerux-ladybird-gfx = { path = "../../lerux-ladybird-gfx" }
 lerux-ladybird-html = { path = "../lerux-ladybird-html" }
 lerux-ladybird-js = { path = "../../lerux-ladybird-js" }
 lerux-ladybird-url = { path = "../../net/lerux-ladybird-url" }
+lerux-wasm = { path = "../../../../userspace/crates/web/lerux-wasm" }
 
 [dev-dependencies]
 lerux-ladybird-image = { path = "../../lerux-ladybird-image" }

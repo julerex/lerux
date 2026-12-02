@@ -4,9 +4,9 @@
 //! The matcher compares the raw request-target. The method is ignored. A query
 //! on an otherwise matching path is a 404: `GET /fixture.html?q=hi` does not
 //! serve `/fixture.html`. One connection carries one response, then
-//! `Connection: close`. Twelve connections, then the helper stops. The Ladybird
-//! smoke uses six during boot, then the address, the link, the form, and the
-//! form response.
+//! `Connection: close`. Sixteen connections, then the helper stops. The Ladybird
+//! smoke uses six during boot, then the address, the link, the form, the
+//! form response, the WebAssembly page, and its module.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -44,7 +44,7 @@ const NOT_FOUND: &[u8] =
 const GO: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /fixture.html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
 /// Joint interactive smoke may GET twice (retries). One-shot boards still work.
-const TURNS: usize = 12;
+const TURNS: usize = 16;
 
 pub fn https_one(port: u16) -> Result<()> {
     let config = server_config()?;
@@ -183,6 +183,8 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         || path == b"/link.html"
         || path == b"/form.html"
         || path == b"/sent?q=x"
+        || path == b"/wasm.html"
+        || path == b"/answer.wasm"
     {
         return length_prefixed(b"text/html; charset=utf-8", file_body);
     }
@@ -219,6 +221,8 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/link.html" => "support/payload/fixtures/browser/link.html",
         b"/form.html" => "support/payload/fixtures/browser/form.html",
         b"/sent?q=x" => "support/payload/fixtures/browser/sent.html",
+        b"/wasm.html" => "support/payload/fixtures/browser/sample/wasm.html",
+        b"/answer.wasm" => "support/payload/fixtures/browser/sample/answer.wasm",
         b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
         b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
         _ => return Ok(Vec::new()),
@@ -354,6 +358,8 @@ mod tests {
             b"/link.html",
             b"/form.html",
             b"/sent?q=x",
+            b"/wasm.html",
+            b"/answer.wasm",
             b"/grid.png",
             b"/smoke.lrw",
         ] {

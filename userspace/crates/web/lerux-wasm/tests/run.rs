@@ -8,8 +8,8 @@ use std::{
 
 use ed25519_dalek::{Signer, SigningKey};
 use lerux_wasm::{
-    encode, render_signed, run, run_signed, signing_message, verify, Error, Imports, SIG_LEN,
-    SMOKE_LOG,
+    call_i32, encode, render_signed, run, run_signed, signing_message, verify, Error, Imports,
+    SIG_LEN, SMOKE_LOG,
 };
 
 struct Capture {
@@ -190,4 +190,11 @@ fn unreachable_traps_after_the_import_runs() {
     assert_eq!(run(&wasm, &mut host), Err(Error::Trap));
     assert_eq!(host.calls, 1);
     assert_eq!(host.bytes, b"x");
+}
+
+#[test]
+fn unsigned_page_module_returns_seven() {
+    let wasm = include_bytes!("../../../../../support/payload/fixtures/browser/sample/answer.wasm");
+    assert_eq!(call_i32(wasm, "answer"), Ok(7));
+    assert_eq!(call_i32(wasm, "missing"), Err(Error::Export));
 }

@@ -225,6 +225,7 @@ fn decode_scan(
     {
         return Err(JpegError::Unsupported);
     }
+    frame_fits(frame)?;
     let mut bits = Bits {
         data,
         index: 0,
@@ -295,13 +296,33 @@ fn one_block(
         if index >= 64 {
             return Err(JpegError::Unsupported);
         }
-        freq[ZIGZAG[index]] = bits.receive(size)? * quant[ZIGZAG[index]];
+        // DQT bytes are stored in scan order, and `index` is that scan slot.
+        freq[ZIGZAG[index]] = bits.receive(size)? * quant[index];
         index += 1;
     }
     Ok((value, idct(&freq)))
 }
 
+/// The pixel page is one page. A larger frame is rejected before either
+/// buffer is allocated, so the 1 MiB decoder heap is not asked for it.
+fn frame_fits(frame: &Frame) -> Result<(), JpegError> {
+    let width = usize::try_from(frame.width).map_err(|_| JpegError::Unsupported)?;
+    let height = usize::try_from(frame.height).map_err(|_| JpegError::Unsupported)?;
+    let samples = width.checked_mul(height).ok_or(JpegError::Unsupported)?;
+    let pixels = samples.checked_mul(4).ok_or(JpegError::Unsupported)?;
+    let plane = (width / 8)
+        .checked_mul(height / 8)
+        .and_then(|blocks| blocks.checked_mul(64))
+        .and_then(|bytes| bytes.checked_mul(frame.components.len()))
+        .ok_or(JpegError::Unsupported)?;
+    if pixels > crate::PIXEL_CAP || plane > crate::PIXEL_CAP {
+        return Err(JpegError::Unsupported);
+    }
+    Ok(())
+}
+
 fn pack(frame: &Frame, planes: &[Vec<u8>], blocks_x: usize) -> Result<Vec<u8>, JpegError> {
+    frame_fits(frame)?;
     let width = usize::try_from(frame.width).map_err(|_| JpegError::Unsupported)?;
     let height = usize::try_from(frame.height).map_err(|_| JpegError::Unsupported)?;
     let mut pixels = vec![0u8; width * height * 4];

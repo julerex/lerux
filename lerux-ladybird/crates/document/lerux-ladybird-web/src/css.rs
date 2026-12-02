@@ -139,6 +139,8 @@ pub enum Property {
     Margin,
     Padding,
     Width,
+    /// A positive column count for `grid-template-columns`.
+    GridTemplateColumns,
     /// The name includes the leading `--` and keeps its case.
     Custom(Box<str>),
     /// Lowercased property name that this milestone does not resolve.
@@ -197,6 +199,7 @@ fn property_from_name(name: String) -> Property {
         "margin" => Property::Margin,
         "padding" => Property::Padding,
         "width" => Property::Width,
+        "grid-template-columns" => Property::GridTemplateColumns,
         _ => Property::Unknown(lower.into_boxed_str()),
     }
 }

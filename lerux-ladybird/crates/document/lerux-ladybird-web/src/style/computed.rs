@@ -12,6 +12,8 @@ pub struct ComputedStyle {
     margin: Edges<i32>,
     padding: Edges<u32>,
     width: Width,
+    /// Column count for a grid container. One when the author rule omits it.
+    columns: u32,
 }
 
 impl ComputedStyle {
@@ -23,6 +25,7 @@ impl ComputedStyle {
         margin: Edges::all(0),
         padding: Edges::all(0),
         width: Width::Auto,
+        columns: 1,
     };
 
     pub(super) fn inherit(&self) -> Self {
@@ -45,6 +48,7 @@ impl ComputedStyle {
             Property::Margin => set_parsed(&mut self.margin, Edges::parse(text, px)),
             Property::Padding => set_parsed(&mut self.padding, Edges::parse(text, non_negative_px)),
             Property::Width => set_parsed(&mut self.width, Width::parse(text)),
+            Property::GridTemplateColumns => set_parsed(&mut self.columns, column_count(text)),
             Property::Custom(_) | Property::Unknown(_) => {}
         }
     }
@@ -82,6 +86,12 @@ impl ComputedStyle {
     #[must_use]
     pub fn width(&self) -> Width {
         self.width
+    }
+
+    /// Columns named by `grid-template-columns`. At least one.
+    #[must_use]
+    pub fn columns(&self) -> u32 {
+        self.columns.max(1)
     }
 }
 
@@ -137,6 +147,8 @@ pub enum Display {
     None,
     /// A row of items. No wrap, no gap, source order.
     Flex,
+    /// Cells in source order. The column count comes from the author rule.
+    Grid,
 }
 
 impl Display {
@@ -146,6 +158,7 @@ impl Display {
             ("block", Self::Block),
             ("none", Self::None),
             ("flex", Self::Flex),
+            ("grid", Self::Grid),
         ]
         .into_iter()
         .find_map(|(keyword, display)| text.eq_ignore_ascii_case(keyword).then_some(display))
@@ -231,6 +244,12 @@ fn px(text: &str) -> Option<i32> {
         return None;
     }
     number.parse().ok()
+}
+
+/// A column count of at least one. Zero and a non-integer are ignored.
+fn column_count(text: &str) -> Option<u32> {
+    let count = text.parse::<u32>().ok()?;
+    (count > 0).then_some(count)
 }
 
 fn non_negative_px(text: &str) -> Option<u32> {

@@ -8,7 +8,7 @@ extern crate alloc;
 
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 use sel4_microkit::{Channel, ChannelSet};
 
@@ -27,8 +27,10 @@ use smoltcp::{
 
 use lerux_cothread::microkit_cothread_recv_ntfn;
 use lerux_ladybird_http::{
-    response_body, CookieJar, ResponseBody, BODY_CAP, RESPONSE_SLACK, TLS_NAME,
+    classify_redirect, response_body, CookieJar, RedirectClass, ResponseBody, BODY_CAP,
+    RESPONSE_SLACK, TLS_NAME,
 };
+
 use lerux_posix::{Errno, SockFd, Sockets, Tcp};
 use lerux_sddf::{
     net_buffers_init, net_client_config_t, net_connection_resource_t, net_queue_handle_t,
@@ -102,11 +104,23 @@ pub fn on_notify(channels: ChannelSet) {
 /// `sockets` and the handshake stay in their own frames. Inlining them into
 /// this function puts the curve25519 window and the rustls client hello on
 /// the same 0x4000 worker stack.
+/// A finished exchange. A redirect is one hop the caller may take.
+pub enum Fetched {
+    Body(usize),
+    Redirect { status: u16, url: String },
+}
+
 #[inline(never)]
-pub fn fetch(request: &[u8], port: u16, out: &mut [u8], jar: &mut CookieJar) -> Result<usize, ()> {
+pub fn fetch(
+    request: &[u8],
+    port: u16,
+    out: &mut [u8],
+    current: &str,
+    jar: &mut CookieJar,
+) -> Result<Fetched, ()> {
     let sockets = sockets()?;
     let fd = sockets.socket().map_err(|_| ())?;
-    let result = exchange(sockets, fd, request, port, out, jar);
+    let result = exchange(sockets, fd, request, port, out, current, jar);
     let _ = sockets.close(fd);
     result
 }
@@ -118,12 +132,13 @@ fn exchange(
     request: &[u8],
     port: u16,
     out: &mut [u8],
+    current: &str,
     jar: &mut CookieJar,
-) -> Result<usize, ()> {
+) -> Result<Fetched, ()> {
     sockets
         .connect(fd, GATEWAY.octets(), port)
         .map_err(|_| ())?;
-    http_exchange(sockets, fd, request, out, jar)
+    http_exchange(sockets, fd, request, out, current, jar)
 }
 
 fn map() -> &'static Map {
@@ -410,21 +425,42 @@ fn http_exchange(
     fd: SockFd,
     request: &[u8],
     out: &mut [u8],
+    current: &str,
     jar: &mut CookieJar,
-) -> Result<usize, ()> {
+) -> Result<Fetched, ()> {
     let mut session = Box::new(ClientSession::new(TLS_NAME).map_err(|_| ())?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..STEPS {
-        if let Some(len) = take_ready(&raw, out)? {
-            jar.observe(&raw);
-            return Ok(len);
+        if let Some(done) = take_exchange(&raw, out, current, jar)? {
+            return Ok(done);
         }
         step(&mut session, sockets, fd, request, &mut raw, &mut requested)?;
     }
-    let len = take_ready(&raw, out)?.ok_or(())?;
-    jar.observe(&raw);
-    Ok(len)
+    take_exchange(&raw, out, current, jar)?.ok_or(())
+}
+
+fn take_exchange(
+    raw: &[u8],
+    out: &mut [u8],
+    current: &str,
+    jar: &mut CookieJar,
+) -> Result<Option<Fetched>, ()> {
+    match response_body(raw, out.len()) {
+        ResponseBody::Pending => Ok(None),
+        ResponseBody::Ready(body) => {
+            jar.observe(raw);
+            out[..body.len()].copy_from_slice(body);
+            Ok(Some(Fetched::Body(body.len())))
+        }
+        ResponseBody::Error => match classify_redirect(current, raw) {
+            RedirectClass::Follow { status, url } => {
+                jar.observe(raw);
+                Ok(Some(Fetched::Redirect { status, url }))
+            }
+            RedirectClass::NotRedirect | RedirectClass::Reject => Err(()),
+        },
+    }
 }
 
 fn step(
@@ -494,15 +530,4 @@ fn push_plain(raw: &mut Vec<u8>, plain: &[u8]) -> Result<(), ()> {
     }
     raw.extend_from_slice(plain);
     Ok(())
-}
-
-fn take_ready(raw: &[u8], out: &mut [u8]) -> Result<Option<usize>, ()> {
-    match response_body(raw, out.len()) {
-        ResponseBody::Pending => Ok(None),
-        ResponseBody::Error => Err(()),
-        ResponseBody::Ready(body) => {
-            out[..body.len()].copy_from_slice(body);
-            Ok(Some(body.len()))
-        }
-    }
 }

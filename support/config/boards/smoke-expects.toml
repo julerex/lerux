@@ -233,6 +233,7 @@ script = [
   { send = "\t\r", expect = "title posted\npixel 000000ff" },
   { send = "\u001bhttps://host:8443/cookie.html\r", expect = "title set" },
   { send = "\u001bhttps://host:8443/crumb\r", expect = "title crumb" },
+  { send = "\u001bhttps://host:8443/go\r", expect = "title lerux\npixel 000000ff" },
   { send = "\u001bhttps://host:8443/wasm.html\r", expect = "title wasm 7" },
   { send = "\u001bhttps://host:8443/worker.html\r", expect = "worker ok" },
 ]

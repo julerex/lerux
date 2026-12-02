@@ -22,4 +22,7 @@ pub use page::{
     REQUEST_REGION_SIZE, REQUEST_SERVER_CHANNEL, REQUEST_STATE_ASK, REQUEST_STATE_ERR,
     REQUEST_STATE_IDLE, REQUEST_STATE_OK, REQUEST_VADDR, URL_CAP, WEB_CONTENT_REQUEST_CHANNEL,
 };
-pub use response::{response_body, ResponseBody, RESPONSE_SLACK};
+pub use response::{
+    classify_redirect, redirect_keeps_method, response_body, RedirectClass, ResponseBody,
+    RESPONSE_SLACK,
+};

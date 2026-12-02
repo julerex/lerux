@@ -27,9 +27,9 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_http::{
-    CookieJar, Load, RequestPage, BODY_CAP, BODY_VADDR, METHOD_POST, REQUEST_NET_RX_CHANNEL,
-    REQUEST_NET_TX_CHANNEL, REQUEST_SERVER_CHANNEL, REQUEST_STATE_ASK, REQUEST_STATE_ERR,
-    REQUEST_STATE_OK, REQUEST_VADDR,
+    redirect_keeps_method, CookieJar, Load, RequestPage, BODY_CAP, BODY_VADDR, METHOD_GET,
+    METHOD_POST, REQUEST_NET_RX_CHANNEL, REQUEST_NET_TX_CHANNEL, REQUEST_SERVER_CHANNEL,
+    REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK, REQUEST_VADDR,
 };
 use lerux_sddf::{net_client_config_t, net_config_check_magic, net_image, SDDF_NET_MAGIC};
 
@@ -110,27 +110,57 @@ fn serve() -> bool {
         return false;
     }
     let url = page.url().to_vec();
-    let method = page.method;
-    let request_body = page.request_body().to_vec();
+    let mut method = page.method;
+    let mut request_body = page.request_body().to_vec();
     let Ok(text) = core::str::from_utf8(&url) else {
         return false;
     };
-    let Ok(load) = Load::parse(text) else {
-        return false;
+    let mut current = alloc::string::String::from(text);
+    let mut hopped = false;
+    loop {
+        match exchange(page, method, &request_body, &current) {
+            Exchange::Done(ok) => return ok,
+            Exchange::Hop { status, url } => {
+                if hopped {
+                    return false;
+                }
+                hopped = true;
+                if !redirect_keeps_method(status) {
+                    method = METHOD_GET;
+                    request_body.clear();
+                }
+                current = url;
+            }
+        }
+    }
+}
+
+enum Exchange {
+    Done(bool),
+    Hop {
+        status: u16,
+        url: alloc::string::String,
+    },
+}
+
+fn exchange(page: &mut RequestPage, method: u32, request_body: &[u8], current: &str) -> Exchange {
+    let Ok(load) = Load::parse(current) else {
+        return Exchange::Done(false);
     };
     let cookie = jar().header().map(alloc::string::ToString::to_string);
     let mut request = request_buffer();
     let written = if method == METHOD_POST {
-        load.write_post(&request_body, &mut request)
+        load.write_post(request_body, &mut request)
     } else {
         load.write_get_cookie(cookie.as_deref(), &mut request)
     };
     let Ok(len) = written else {
-        return false;
+        return Exchange::Done(false);
     };
-    match net::fetch(&request[..len], load.port(), body_region(), jar()) {
-        Ok(body) => page.accept_body(body),
-        Err(()) => false,
+    match net::fetch(&request[..len], load.port(), body_region(), current, jar()) {
+        Ok(net::Fetched::Body(body)) => Exchange::Done(page.accept_body(body)),
+        Ok(net::Fetched::Redirect { status, url }) => Exchange::Hop { status, url },
+        Err(()) => Exchange::Done(false),
     }
 }
 

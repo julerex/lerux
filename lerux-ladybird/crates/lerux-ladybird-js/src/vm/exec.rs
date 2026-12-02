@@ -6,9 +6,12 @@
 use alloc::{collections::VecDeque, string::String, vec::Vec};
 
 use crate::{
+    compile,
     error::Error,
     heap::{Data, Heap},
+    lex,
     opcode::{Chunk, Const, Instr, Upvalue},
+    parse,
     value::Value,
     Host,
 };
@@ -20,9 +23,10 @@ const MAX_STEPS: u32 = 1_000_000;
 pub(crate) fn execute(
     chunks: &[Chunk],
     host_names: &[&str],
+    objects: &[(&str, u32)],
     host: &mut dyn Host,
 ) -> Result<Value, Error> {
-    let mut vm = Vm::load(chunks, host_names)?;
+    let mut vm = Vm::load(chunks, host_names, objects)?;
     vm.start()?;
     loop {
         match vm.step(host)? {
@@ -82,6 +86,7 @@ struct Func {
 struct Vm {
     funcs: Vec<Func>,
     host_names: Vec<String>,
+    objects: Vec<(String, u32)>,
     heap: Heap,
     stack: Vec<Data>,
     frames: Vec<Frame>,
@@ -98,7 +103,7 @@ struct Vm {
 }
 
 impl Vm {
-    fn load(chunks: &[Chunk], host_names: &[&str]) -> Result<Self, Error> {
+    fn load(chunks: &[Chunk], host_names: &[&str], objects: &[(&str, u32)]) -> Result<Self, Error> {
         let mut heap = Heap::new();
         let mut funcs = Vec::with_capacity(chunks.len());
         for chunk in chunks {
@@ -107,6 +112,10 @@ impl Vm {
         Ok(Self {
             funcs,
             host_names: host_names.iter().map(|name| String::from(*name)).collect(),
+            objects: objects
+                .iter()
+                .map(|(name, id)| (String::from(*name), *id))
+                .collect(),
             heap,
             stack: Vec::new(),
             frames: Vec::new(),
@@ -167,6 +176,7 @@ impl Vm {
             Instr::Set(index) => self.op_set(index, host)?,
             Instr::Method(index, argc) => self.op_method(index, argc, host)?,
             Instr::Promise => self.push(Data::PromiseCtor)?,
+            Instr::Eval => self.push(Data::EvalFn)?,
             Instr::Return => return self.op_return(),
         }
         Ok(Control::Continue)
@@ -220,6 +230,9 @@ impl Vm {
         let callee = self.stack_at(callee_at)?;
         if let Data::HostFn(index) = callee {
             return self.call_host(index, argc, callee_at, host);
+        }
+        if let Data::EvalFn = callee {
+            return self.call_eval(argc, callee_at, host);
         }
         let (chunk, parent) = self.function_of(callee)?;
         let (arity, locals) = self.signature(chunk)?;
@@ -314,7 +327,8 @@ impl Vm {
             | Data::HostFn(_)
             | Data::Foreign(_)
             | Data::PromiseCtor
-            | Data::Promise(_) => true,
+            | Data::Promise(_)
+            | Data::EvalFn => true,
         }
     }
 
@@ -366,9 +380,11 @@ impl Vm {
                 let text = self.heap.string(index).ok_or(Error::runtime())?;
                 Ok(Value::String(text.into()))
             }
-            Data::Object(_) | Data::HostFn(_) | Data::PromiseCtor | Data::Promise(_) => {
-                Ok(Value::Object)
-            }
+            Data::Object(_)
+            | Data::HostFn(_)
+            | Data::PromiseCtor
+            | Data::Promise(_)
+            | Data::EvalFn => Ok(Value::Object),
             Data::Foreign(id) => Ok(Value::Foreign(id)),
         }
     }
@@ -391,6 +407,32 @@ impl Vm {
             values.push(self.export(data)?);
         }
         let value = host.call(None, &name, &values)?;
+        self.stack.truncate(callee_at);
+        let data = self.import(value)?;
+        self.push(data)
+    }
+
+    fn call_eval(
+        &mut self,
+        argc: usize,
+        callee_at: usize,
+        host: &mut dyn Host,
+    ) -> Result<(), Error> {
+        if argc == 0 {
+            return Err(Error::runtime());
+        }
+        let Data::String(index) = self.stack_at(callee_at + 1)? else {
+            return Err(Error::runtime());
+        };
+        let source = String::from(self.heap.string(index).ok_or(Error::runtime())?);
+        let names = self.host_names.clone();
+        let objects = self.objects.clone();
+        let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let object_refs: Vec<(&str, u32)> = objects
+            .iter()
+            .map(|(name, id)| (name.as_str(), *id))
+            .collect();
+        let value = eval_source(&source, &name_refs, &object_refs, host)?;
         self.stack.truncate(callee_at);
         let data = self.import(value)?;
         self.push(data)
@@ -442,7 +484,8 @@ impl Vm {
             | Data::Number(_)
             | Data::String(_)
             | Data::Object(_)
-            | Data::HostFn(_) => return Err(Error::runtime()),
+            | Data::HostFn(_)
+            | Data::EvalFn => return Err(Error::runtime()),
         }
         let Data::Foreign(id) = self.stack_at(object_at)? else {
             return Err(Error::runtime());
@@ -636,7 +679,8 @@ impl Vm {
             | Data::HostFn(_)
             | Data::Foreign(_)
             | Data::PromiseCtor
-            | Data::Promise(_) => Err(Error::runtime()),
+            | Data::Promise(_)
+            | Data::EvalFn => Err(Error::runtime()),
         }
     }
 
@@ -679,6 +723,18 @@ fn load_const(constant: &Const, heap: &mut Heap) -> Result<RtConst, Error> {
         Const::Function(index) => Ok(RtConst::Function(*index)),
         Const::Foreign(id) => Ok(RtConst::Foreign(*id)),
     }
+}
+
+fn eval_source(
+    source: &str,
+    host_names: &[&str],
+    objects: &[(&str, u32)],
+    host: &mut dyn Host,
+) -> Result<Value, Error> {
+    let tokens = lex::tokenize(source)?;
+    let body = parse::script(&tokens)?;
+    let chunks = compile::program(&body, host_names, objects)?;
+    execute(&chunks, host_names, objects, host)
 }
 
 fn number_is_true(number: f64) -> bool {

@@ -21,6 +21,8 @@ pub(crate) enum Data {
     Foreign(u32),
     /// The `Promise` constructor. It is not a heap cell.
     PromiseCtor,
+    /// The direct `eval` function. It is not a heap cell.
+    EvalFn,
     /// A settled promise. The index is a heap cell.
     Promise(u32),
 }
@@ -34,7 +36,8 @@ impl Data {
             | Self::Number(_)
             | Self::HostFn(_)
             | Self::Foreign(_)
-            | Self::PromiseCtor => None,
+            | Self::PromiseCtor
+            | Self::EvalFn => None,
         }
     }
 }

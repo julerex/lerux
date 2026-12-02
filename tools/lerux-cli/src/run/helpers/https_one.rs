@@ -5,14 +5,14 @@
 //! `POST /posted` which requires the body `q=x`. A query on an otherwise
 //! matching path is a 404: `GET /fixture.html?q=hi` does not serve
 //! `/fixture.html`. One connection carries one response, then
-//! `Connection: close`. Thirty-two connections, then the helper stops. The Ladybird
+//! `Connection: close`. Thirty-six connections, then the helper stops. The Ladybird
 //! smoke uses six during boot, then the link, the followed link, the GET form,
 //! the GET response, the POST form, the POST response, the cookie, the cookie
 //! echo, the redirect and the fixture it names, the WebAssembly page, its
 //! module, the worker, the tab page, the document that page opens, the press
 //! page, the document that press loads, the tall page, the flex page, and the
 //! grid page, then the JPEG page and its image, then the promise page, then
-//! the rejection page.
+//! the rejection page, then the eval page, then the eval error page.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -57,7 +57,7 @@ const GO: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /fixture.html\r\nContent-Len
 const COOKIE_KEY: &[u8] = b"cookie:";
 
 /// Joint interactive smoke may GET twice (retries). One-shot boards still work.
-const TURNS: usize = 32;
+const TURNS: usize = 36;
 
 pub fn https_one(port: u16) -> Result<()> {
     let config = server_config()?;
@@ -263,33 +263,41 @@ fn path_from_http_request(buf: &[u8]) -> &[u8] {
     parts.next().unwrap_or(b"/")
 }
 
+fn is_page(path: &[u8]) -> bool {
+    matches!(
+        path,
+        b"/fixture.html"
+            | b"/paint.html"
+            | b"/frames.html"
+            | b"/child.html"
+            | b"/image.html"
+            | b"/script.html"
+            | b"/link.html"
+            | b"/form.html"
+            | b"/sent?q=x"
+            | b"/post.html"
+            | b"/wasm.html"
+            | b"/answer.wasm"
+            | b"/worker.html"
+            | b"/tabs.html"
+            | b"/other.html"
+            | b"/press.html"
+            | b"/tall.html"
+            | b"/flex.html"
+            | b"/grid.html"
+            | b"/jpeg.html"
+            | b"/promise.html"
+            | b"/reject.html"
+            | b"/eval.html"
+            | b"/eval-err.html"
+    )
+}
+
 fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
     if path == b"/" || path.is_empty() {
         return RESPONSE.to_vec();
     }
-    if path == b"/fixture.html"
-        || path == b"/paint.html"
-        || path == b"/frames.html"
-        || path == b"/child.html"
-        || path == b"/image.html"
-        || path == b"/script.html"
-        || path == b"/link.html"
-        || path == b"/form.html"
-        || path == b"/sent?q=x"
-        || path == b"/post.html"
-        || path == b"/wasm.html"
-        || path == b"/answer.wasm"
-        || path == b"/worker.html"
-        || path == b"/tabs.html"
-        || path == b"/other.html"
-        || path == b"/press.html"
-        || path == b"/tall.html"
-        || path == b"/flex.html"
-        || path == b"/grid.html"
-        || path == b"/jpeg.html"
-        || path == b"/promise.html"
-        || path == b"/reject.html"
-    {
+    if is_page(path) {
         return length_prefixed(b"text/html; charset=utf-8", file_body);
     }
     if path == b"/grid.png" {
@@ -385,6 +393,8 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/jpeg.html" => "support/payload/fixtures/browser/sample/jpeg/jpeg.html",
         b"/promise.html" => "support/payload/fixtures/browser/sample/jpeg/promise.html",
         b"/reject.html" => "support/payload/fixtures/browser/sample/jpeg/reject.html",
+        b"/eval.html" => "support/payload/fixtures/browser/sample/jpeg/eval.html",
+        b"/eval-err.html" => "support/payload/fixtures/browser/sample/jpeg/eval-err.html",
         b"/dot.jpg" => "support/payload/fixtures/browser/sample/jpeg/dot.jpg",
         b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
         b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
@@ -577,6 +587,8 @@ mod tests {
             b"/jpeg.html",
             b"/promise.html",
             b"/reject.html",
+            b"/eval.html",
+            b"/eval-err.html",
             b"/dot.jpg",
             b"/grid.png",
             b"/smoke.lrw",

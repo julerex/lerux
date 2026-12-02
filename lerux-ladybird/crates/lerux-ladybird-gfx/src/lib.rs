@@ -6,8 +6,9 @@
 //! the fixture strings `lerux`, `lerux-http-fixture`, and `Lenna`. One set
 //! bit is one pixel.
 //!
-//! [`ControlPage`] is the shared control region: a state, a title length, and
-//! a title buffer. The bitmap is a separate region of [`FRAME_BYTES`] bytes.
+//! [`ControlPage`] is the shared control region: a state, a title length, a
+//! title buffer, and a script-error flag. The bitmap is a separate region of
+//! [`FRAME_BYTES`] bytes.
 //! `web_content` paints the bitmap and writes the title. `browser_ui` reads both.
 
 #![no_std]

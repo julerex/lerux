@@ -2,7 +2,7 @@
 //!
 //! This test crate links `lerux-ladybird-js` only.
 
-use lerux_ladybird_js::Value;
+use lerux_ladybird_js::{Error, Host, Value};
 
 const PICK: &str = "\
 let bonus = 2;
@@ -129,6 +129,28 @@ function pick(n) {
 pick(1);
 ";
     assert_eq!(run_ok(source), Value::String("a\nB".into()));
+}
+
+#[test]
+fn let_in_the_temporal_dead_zone_is_not_a_host_call() {
+    struct Calls {
+        called: bool,
+    }
+    impl Host for Calls {
+        fn call(&mut self, _name: &str, _args: &[Value]) -> Result<Value, Error> {
+            self.called = true;
+            Ok(Value::Number(1.0))
+        }
+    }
+    let mut host = Calls { called: false };
+    let error = lerux_ladybird_js::run_with("let hook = hook(1);", &["hook"], &mut host)
+        .expect_err("temporal dead zone");
+    assert!(error.is_syntax());
+    assert!(!host.called);
+    host.called = false;
+    let value = lerux_ladybird_js::run_with("hook(4);", &["hook"], &mut host).expect("host call");
+    assert_eq!(value, Value::Number(1.0));
+    assert!(host.called);
 }
 
 #[test]

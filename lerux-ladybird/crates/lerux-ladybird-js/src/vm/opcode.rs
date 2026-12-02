@@ -23,6 +23,8 @@ pub(crate) enum Instr {
     Jump(u16),
     JumpIfFalse(u16),
     Call(u8),
+    /// Push host function `index`. The index matches the name list given to the compiler.
+    Host(u16),
     Return,
 }
 

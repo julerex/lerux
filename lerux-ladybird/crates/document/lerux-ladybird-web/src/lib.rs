@@ -15,7 +15,7 @@ mod css;
 mod render;
 mod style;
 
-pub(crate) use render::{layout, page, painting};
+pub(crate) use render::{layout, page, painting, script};
 
 pub use css::{
     Combinator, CompoundSelector, Declaration, ParseError, Property, Selector, SimpleSelector,
@@ -24,6 +24,7 @@ pub use css::{
 pub use layout::{AnonymousBox, BlockBox, LayoutBox, LayoutTree, LineBox};
 pub use page::{Page, Raster};
 pub use painting::{Hit, Paintable, PaintableBox, PaintableText, PaintableTree, StackingContext};
+pub use script::{Hook, Task, TaskQueue};
 pub use style::{
     Color, ComputedStyle, Display, Edges, StyledDocument, StyledElement, StyledNode, Width,
 };

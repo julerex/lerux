@@ -13,6 +13,7 @@ lerux-ladybird-gfx = { path = "../../crates/lerux-ladybird-gfx" }
 lerux-ladybird-html = { path = "../../crates/document/lerux-ladybird-html" }
 lerux-ladybird-http = { path = "../../crates/net/lerux-ladybird-http" }
 lerux-ladybird-image = { path = "../../crates/lerux-ladybird-image" }
+lerux-ladybird-js = { path = "../../crates/lerux-ladybird-js" }
 lerux-ladybird-url = { path = "../../crates/net/lerux-ladybird-url" }
 lerux-ladybird-web = { path = "../../crates/document/lerux-ladybird-web" }
 sel4-microkit = { workspace = true }

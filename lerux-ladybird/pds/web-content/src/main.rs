@@ -1,6 +1,7 @@
 //! Web content for `qemu_virt_aarch64_ladybird`.
 //!
-//! The worker loads the fixture, paints it, then loads the frames document.
+//! The worker loads the fixture, drains the script queue, paints, then loads
+//! the frames document.
 //! That document's iframe is a second GET through the same request page.
 //! The image document's `img` is another GET. The encoded bytes go to
 //! `image_decoder`, which writes the pixels back. This domain maps no
@@ -38,8 +39,9 @@ use lerux_ladybird_image::{
     ImagePage, ENCODED_CAP, ENCODED_VADDR, IMAGE_STATE_ASK, IMAGE_STATE_OK, IMAGE_VADDR, PIXEL_CAP,
     PIXEL_VADDR, WEB_CONTENT_IMAGE_CHANNEL,
 };
+use lerux_ladybird_js::run;
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{Page, Raster};
+use lerux_ladybird_web::{Page, Raster, Task, TaskQueue};
 
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
 const FRAMES_URL: &str = "https://host:8443/frames.html";
@@ -89,27 +91,44 @@ impl Handler for HandlerImpl {
 
 extern "C" fn worker() {
     let mut page = Page::new();
-    if !open(&mut page, FIXTURE_URL) {
-        return;
+    let mut queue = TaskQueue::default();
+    for url in [FIXTURE_URL, FRAMES_URL, IMAGE_URL] {
+        if !prepare(&mut page, url) {
+            continue;
+        }
+        queue.enqueue(page.document());
+        drain(&mut page, &mut queue);
     }
-    let _ = open(&mut page, FRAMES_URL);
-    let _ = open(&mut page, IMAGE_URL);
 }
 
-fn open(page: &mut Page, text: &str) -> bool {
+fn prepare(page: &mut Page, text: &str) -> bool {
     let Ok(url) = Url::parse(text, None) else {
         return false;
     };
-    if !page.navigate_with(url, fetch, load_image) {
-        return false;
+    page.navigate_with(url, fetch, load_image)
+}
+
+/// Drain the HTML task queue. Scripts finish before paint. The queue is not
+/// the notification pump: the root still forwards notifications to this worker.
+fn drain(page: &mut Page, queue: &mut TaskQueue) {
+    let mut failed = false;
+    while let Some(task) = queue.pop() {
+        match task {
+            Task::Script(source) => {
+                if run(&source).is_err() {
+                    failed = true;
+                }
+            }
+            Task::Paint => {
+                let Some(mut bitmap) = Bitmap::frame(shared_bitmap()) else {
+                    return;
+                };
+                page.paint(&mut bitmap);
+                publish(page.document().title_text().as_bytes(), failed);
+                microkit_cothread_wait_on_channel(PAINT_CH);
+            }
+        }
     }
-    let Some(mut bitmap) = Bitmap::frame(shared_bitmap()) else {
-        return false;
-    };
-    page.paint(&mut bitmap);
-    publish(page.document().title_text().as_bytes());
-    microkit_cothread_wait_on_channel(PAINT_CH);
-    true
 }
 
 fn recv(channels: ChannelSet, index: usize) {
@@ -173,9 +192,10 @@ fn load_image(url: &Url) -> Option<Raster> {
     })
 }
 
-fn publish(title: &[u8]) {
+fn publish(title: &[u8], failed: bool) {
     let page = control_page();
     page.set_title(title);
+    page.set_script_error(failed);
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;
     Channel::new(PAINT_CH).notify();

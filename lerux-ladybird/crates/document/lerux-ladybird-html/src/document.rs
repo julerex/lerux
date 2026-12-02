@@ -17,6 +17,7 @@ enum InsertionMode {
     Title,
     Body,
     Paragraph,
+    Script,
 }
 
 const KNOWN: &[Known] = &[
@@ -39,6 +40,10 @@ const KNOWN: &[Known] = &[
     Known {
         name: "p",
         mode: InsertionMode::Paragraph,
+    },
+    Known {
+        name: "script",
+        mode: InsertionMode::Script,
     },
 ];
 
@@ -123,6 +128,17 @@ impl Document {
     #[must_use]
     pub fn parse(html: &str) -> Self {
         parse::build(html)
+    }
+
+    /// Source text of each `<script>` that has no `src`, in tree order.
+    ///
+    /// The element is raw text, the same way `title` is. A `src` attribute
+    /// names an external script, which this subset does not run.
+    #[must_use]
+    pub fn classic_scripts(&self) -> Vec<String> {
+        let mut scripts = Vec::new();
+        collect_scripts(self.children(), &mut scripts);
+        scripts
     }
 
     /// Text of the first `title` element in tree order.
@@ -367,4 +383,29 @@ impl<'a> Iterator for Children<'a> {
         self.index += 1;
         Some(self.document.node(id))
     }
+}
+
+fn collect_scripts(nodes: Children<'_>, scripts: &mut Vec<String>) {
+    for node in nodes {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        if element.name() == "script" {
+            if element.src().is_none() {
+                scripts.push(script_text(&element));
+            }
+            continue;
+        }
+        collect_scripts(element.children(), scripts);
+    }
+}
+
+fn script_text(element: &Element<'_>) -> String {
+    let mut text = String::new();
+    for child in element.children() {
+        if let Node::Text(node) = child {
+            text.push_str(node.data());
+        }
+    }
+    text
 }

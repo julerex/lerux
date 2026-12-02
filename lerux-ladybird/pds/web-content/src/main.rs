@@ -146,17 +146,22 @@ fn on_pointer(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     let Some(sample) = pointer_sample(bytes) else {
         return;
     };
-    if session.pointer(sample.0, sample.1, sample.2, fetch, load_image) {
+    if sample.2 == 2 {
+        session.wheel();
+        paint_current(session, false);
+        return;
+    }
+    if session.pointer(sample.0, sample.1, sample.2 == 1, fetch, load_image) {
         queue.enqueue(session.document());
         drain(session, queue);
     }
 }
 
-fn pointer_sample(bytes: &[u8]) -> Option<(i32, i32, bool)> {
+fn pointer_sample(bytes: &[u8]) -> Option<(i32, i32, u8)> {
     let bytes: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
     let x = i32::from(u16::from_le_bytes([bytes[0], bytes[1]]));
     let y = i32::from(bytes[2]);
-    Some((x, y, bytes[3] != 0))
+    Some((x, y, bytes[3]))
 }
 
 fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {

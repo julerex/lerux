@@ -535,3 +535,31 @@ fn a_self_target_stays_on_the_open_tab() {
     assert_eq!(session.document().title_text(), "other");
     assert!(!session.select_other());
 }
+
+#[test]
+fn a_wheel_step_moves_a_glyph_into_the_sample() {
+    let mut session = Session::new();
+    let loaded = session.navigate(url("https://host:8443/tall.html"), |_| {
+        Some(
+            "<html><body><title>tall</title><p>x</p><p><a href=\"/other.html\">x</a></p><p>y</p></body></html>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    assert!(session.element_at(8, 96).is_some());
+    let before = sample(&session);
+    session.wheel();
+    let after = sample(&session);
+    assert_ne!(before, after);
+    assert_eq!(before.as_deref(), Some("pixel 000000ff\n"));
+    assert_eq!(after.as_deref(), Some("pixel ff0000ff\n"));
+}
+
+fn sample(session: &Session) -> Option<String> {
+    let mut storage = vec![0u8; FRAME_BYTES];
+    let mut bitmap = Bitmap::frame(&mut storage).expect("frame");
+    session.paint(&mut bitmap);
+    bitmap
+        .pixel_line()
+        .map(|line| String::from_utf8(line.as_bytes().to_vec()).expect("line"))
+}

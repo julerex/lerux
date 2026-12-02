@@ -88,8 +88,15 @@ impl<'s, 'd> PaintableTree<'s, 'd> {
     /// Fill backgrounds and borders, then text. Alpha is forced opaque so a
     /// sample can read the first pixel that is not white.
     pub fn paint(&self, bitmap: &mut Bitmap<'_>) {
-        paint_background_and_border(&self.context.root, bitmap);
-        paint_text(&self.context.root, bitmap);
+        self.paint_at(bitmap, 0);
+    }
+
+    /// Paint the window whose top is `scroll` pixels down the layout.
+    ///
+    /// A pixel above that line or below the frame is not drawn.
+    pub fn paint_at(&self, bitmap: &mut Bitmap<'_>, scroll: i32) {
+        paint_background_and_border(&self.context.root, bitmap, scroll);
+        paint_text(&self.context.root, bitmap, scroll);
         bitmap.set_opaque();
     }
 
@@ -235,40 +242,45 @@ const fn bitmap_color(color: Color) -> BitmapColor {
     }
 }
 
-fn paint_background_and_border(block: &PaintableBox<'_, '_>, bitmap: &mut Bitmap<'_>) {
-    fill_background(block, bitmap);
+fn paint_background_and_border(block: &PaintableBox<'_, '_>, bitmap: &mut Bitmap<'_>, scroll: i32) {
+    fill_background(block, bitmap, scroll);
     for child in &block.children {
         match child {
-            Paintable::Box(child) => paint_background_and_border(child, bitmap),
+            Paintable::Box(child) => paint_background_and_border(child, bitmap, scroll),
             Paintable::Text(_) => {}
         }
     }
 }
 
-fn fill_background(block: &PaintableBox<'_, '_>, bitmap: &mut Bitmap<'_>) {
+fn fill_background(block: &PaintableBox<'_, '_>, bitmap: &mut Bitmap<'_>, scroll: i32) {
     if block.background.a == 0 {
         return;
     }
-    bitmap.fill_rect(block.rect, block.background);
+    bitmap.fill_rect(window_rect(block.rect, scroll), block.background);
 }
 
-fn paint_text(block: &PaintableBox<'_, '_>, bitmap: &mut Bitmap<'_>) {
+fn paint_text(block: &PaintableBox<'_, '_>, bitmap: &mut Bitmap<'_>, scroll: i32) {
     for child in &block.children {
         match child {
-            Paintable::Text(text) => paint_glyphs(text, bitmap),
-            Paintable::Box(child) => paint_text(child, bitmap),
+            Paintable::Text(text) => paint_glyphs(text, bitmap, scroll),
+            Paintable::Box(child) => paint_text(child, bitmap, scroll),
         }
     }
 }
 
-fn paint_glyphs(text: &PaintableText<'_>, bitmap: &mut Bitmap<'_>) {
+fn paint_glyphs(text: &PaintableText<'_>, bitmap: &mut Bitmap<'_>, scroll: i32) {
     let mut x = text.rect.x;
+    let y = text.rect.y.wrapping_sub(scroll);
     for ch in text.text.chars() {
         if let Some(glyph) = glyph(ch) {
-            glyph.paint(bitmap, x, text.rect.y, text.color);
+            glyph.paint(bitmap, x, y, text.color);
         }
         x = x.saturating_add(GLYPH_WIDTH);
     }
+}
+
+fn window_rect(rect: Rect, scroll: i32) -> Rect {
+    Rect::new(rect.x, rect.y.wrapping_sub(scroll), rect.width, rect.height)
 }
 
 fn hit_box<'a, 's, 'd>(block: &'a PaintableBox<'s, 'd>, x: i32, y: i32) -> Option<Hit<'a, 's, 'd>> {

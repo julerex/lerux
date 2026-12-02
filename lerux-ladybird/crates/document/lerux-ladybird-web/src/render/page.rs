@@ -11,7 +11,7 @@ use core::ops::Deref;
 
 use alloc::{string::String, vec::Vec};
 
-use lerux_ladybird_gfx::{Bitmap, Color as BitmapColor, Rect, FRAME_BYTES};
+use lerux_ladybird_gfx::{Bitmap, Rect, FRAME_BYTES};
 use lerux_ladybird_html::{Children, Document, Element, Node, Parent};
 use lerux_ladybird_url::Url;
 
@@ -235,13 +235,12 @@ impl Page {
         let sizes = image_sizes(&self.images);
         let layout = styled.layout_with(&sizes);
         let iframe = iframe_rect(layout.children());
-        layout.paintables().paint(bitmap);
-        blit_images(layout.children(), &self.images, bitmap);
+        layout.paintables().paint_at(bitmap, self.scroll);
+        blit_images(layout.children(), &self.images, bitmap, self.scroll);
         bitmap.set_opaque();
         if let (Some(child), Some(rect)) = (&self.child, iframe) {
-            paint_child(child, &sheet, bitmap, rect);
+            paint_child(child, &sheet, bitmap, shifted(rect, self.scroll));
         }
-        scroll_up(bitmap, self.scroll);
     }
 
     fn fragment_scroll(&self) -> i32 {
@@ -496,6 +495,12 @@ impl Session {
         }
         self.active_page().focus = Some(pressed);
         self.activate(load, image)
+    }
+
+    /// Move the active tab down one wheel step. This does not navigate.
+    pub fn wheel(&mut self) {
+        let page = self.active_page();
+        page.scroll = page.scroll.saturating_add(WHEEL_STEP);
     }
 
     fn open_blank(
@@ -755,20 +760,39 @@ fn image_sizes(images: &[(usize, Raster)]) -> Vec<(usize, i32, i32)> {
         .collect()
 }
 
-fn blit_images(boxes: &[LayoutBox<'_, '_>], images: &[(usize, Raster)], bitmap: &mut Bitmap<'_>) {
+fn blit_images(
+    boxes: &[LayoutBox<'_, '_>],
+    images: &[(usize, Raster)],
+    bitmap: &mut Bitmap<'_>,
+    scroll: i32,
+) {
     for layout_box in boxes {
         match layout_box {
             LayoutBox::Block(block) => {
                 if block.element().name() == "img" {
-                    blit_one(block.element().index(), block.rect(), images, bitmap);
+                    blit_one(
+                        block.element().index(),
+                        shifted(block.rect(), scroll),
+                        images,
+                        bitmap,
+                    );
                 }
-                blit_images(block.children(), images, bitmap);
+                blit_images(block.children(), images, bitmap, scroll);
             }
-            LayoutBox::Anonymous(anonymous) => blit_images(anonymous.children(), images, bitmap),
+            LayoutBox::Anonymous(anonymous) => {
+                blit_images(anonymous.children(), images, bitmap, scroll);
+            }
             LayoutBox::Line(_) => {}
         }
     }
 }
+
+fn shifted(rect: Rect, scroll: i32) -> Rect {
+    Rect::new(rect.x, rect.y.wrapping_sub(scroll), rect.width, rect.height)
+}
+
+/// One wheel step. Large enough that the first line leaves a 64-pixel window.
+const WHEEL_STEP: i32 = 40;
 
 fn blit_one(index: usize, rect: Rect, images: &[(usize, Raster)], bitmap: &mut Bitmap<'_>) {
     let Some((_, raster)) = images.iter().find(|(id, _)| *id == index) else {
@@ -886,23 +910,4 @@ fn paint_child(document: &Document, sheet: &StyleSheet, bitmap: &mut Bitmap<'_>,
     let styled = StyledDocument::new(document, sheet);
     styled.layout().paintables().paint(&mut child);
     bitmap.blit_rect(iframe, &child, Rect::new(0, 0, iframe.width, iframe.height));
-}
-
-fn scroll_up(bitmap: &mut Bitmap<'_>, dy: i32) {
-    if dy <= 0 {
-        return;
-    }
-    let width = i32::try_from(bitmap.width()).unwrap_or(0);
-    let height = i32::try_from(bitmap.height()).unwrap_or(0);
-    for y in 0..height {
-        let src = y.saturating_add(dy);
-        for x in 0..width {
-            let color = if src < height {
-                bitmap.pixel(x, src).unwrap_or(BitmapColor::WHITE)
-            } else {
-                BitmapColor::WHITE
-            };
-            bitmap.set_pixel(x, y, color);
-        }
-    }
 }

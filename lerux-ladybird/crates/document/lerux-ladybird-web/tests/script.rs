@@ -129,6 +129,63 @@ fn wasm_export_sets_the_title() {
     assert_eq!(page.document().title_text(), "wasm 7");
 }
 
+struct EchoSlot {
+    open: bool,
+}
+
+impl lerux_ladybird_web::MessageSlot for EchoSlot {
+    fn open(&mut self) -> bool {
+        if self.open {
+            return false;
+        }
+        self.open = true;
+        true
+    }
+
+    fn exchange(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
+        Some(bytes.to_vec())
+    }
+}
+
+fn run_worker_script(page: &mut lerux_ladybird_web::Page, slot: &mut EchoSlot) -> bool {
+    let mut queue = TaskQueue::default();
+    queue.enqueue(page.document());
+    let mut failed = false;
+    while let Some(task) = queue.pop() {
+        if let Task::Script(source) = task {
+            let mut load = |_path: &str| None;
+            if lerux_ladybird_web::run_dom_worker(page.document_mut(), &source, &mut load, slot)
+                .is_err()
+            {
+                failed = true;
+            }
+        }
+    }
+    failed
+}
+
+#[test]
+fn post_message_reads_the_same_bytes_back() {
+    let html = "<title>old</title><script>let w = Worker(); document.title = w.postMessage(\"worker ok\");</script>";
+    let mut page = lerux_ladybird_web::Page::new();
+    let url = lerux_ladybird_url::Url::parse("https://host:8443/worker.html", None).expect("url");
+    assert!(page.navigate(url, |_| Some(html.into())));
+    let mut slot = EchoSlot { open: false };
+    assert!(!run_worker_script(&mut page, &mut slot));
+    assert_eq!(page.document().title_text(), "worker ok");
+}
+
+#[test]
+fn a_second_worker_fails_and_the_page_stays() {
+    let html = "<title>kept</title><script>Worker(); Worker(); document.title = \"gone\";</script>";
+    let mut page = lerux_ladybird_web::Page::new();
+    let url = lerux_ladybird_url::Url::parse("https://host:8443/worker.html", None).expect("url");
+    assert!(page.navigate(url, |_| Some(html.into())));
+    let mut slot = EchoSlot { open: false };
+    assert!(run_worker_script(&mut page, &mut slot));
+    assert_eq!(page.document().title_text(), "kept");
+}
+
 #[test]
 fn raw_script_keeps_a_tag_as_text() {
     let document = Document::parse("<script>a<b>c</script>");

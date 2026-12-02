@@ -1598,6 +1598,7 @@ fn ladybird_domains(slots: Vec<Slot>, irq: Irq, arch: Arch) -> Vec<Domain> {
             None,
         ),
         ladybird_image_decoder(),
+        ladybird_web_worker(),
         domain(
             "browser_ui",
             1,
@@ -1618,6 +1619,7 @@ fn ladybird_shared_slots() -> Vec<Slot> {
         lerux_ladybird_image::IMAGE_REGION,
         lerux_ladybird_image::ENCODED_REGION,
         lerux_ladybird_image::PIXEL_REGION,
+        lerux_ladybird_gfx::WORKER_REGION,
     ])
 }
 
@@ -1628,6 +1630,17 @@ fn ladybird_image_decoder() -> Domain {
         Some(budget(2000)),
         "sddf-image-decoder.elf",
         ladybird_image_slots(),
+        None,
+    )
+}
+
+fn ladybird_web_worker() -> Domain {
+    domain(
+        "web_worker",
+        2,
+        Some(budget(2000)),
+        "sddf-web-worker.elf",
+        cached(&[lerux_ladybird_gfx::WORKER_REGION]),
         None,
     )
 }
@@ -1684,6 +1697,7 @@ fn ladybird_links() -> Vec<Link> {
         ("net_virt_tx", "request_server", 12),
         ("web_content", "image_decoder", 13),
         ("browser_ui", "web_content", 14),
+        ("web_content", "web_worker", 15),
     ])
 }
 
@@ -1723,6 +1737,11 @@ fn ladybird_shared_regions() -> Vec<Region> {
             lerux_ladybird_image::PIXEL_REGION,
             region_bytes(lerux_ladybird_image::PIXEL_CAP),
             lerux_ladybird_image::PIXEL_VADDR,
+        ),
+        ram(
+            lerux_ladybird_gfx::WORKER_REGION,
+            region_bytes(lerux_ladybird_gfx::WORKER_REGION_SIZE),
+            lerux_ladybird_gfx::WORKER_VADDR,
         ),
     ]
 }

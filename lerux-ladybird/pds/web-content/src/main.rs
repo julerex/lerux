@@ -28,8 +28,9 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, BITMAP_VADDR, CMD_KEY, CMD_NAVIGATE, CONTROL_STATE_PAINTED, CONTROL_VADDR,
-    FRAME_BYTES, WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL,
+    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_KEY, CMD_NAVIGATE, CONTROL_STATE_PAINTED,
+    CONTROL_VADDR, FRAME_BYTES, WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL,
+    WEB_CONTENT_WORKER_CHANNEL, WORKER_STATE_OK, WORKER_VADDR,
 };
 use lerux_ladybird_http::{
     RequestPage, BODY_CAP, BODY_VADDR, REQUEST_STATE_ASK, REQUEST_STATE_OK, REQUEST_VADDR,
@@ -40,7 +41,7 @@ use lerux_ladybird_image::{
     PIXEL_VADDR, WEB_CONTENT_IMAGE_CHANNEL,
 };
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{run_dom_with, Page, Raster, Task, TaskQueue};
+use lerux_ladybird_web::{run_dom_worker, MessageSlot, Page, Raster, Task, TaskQueue};
 
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
 const FRAMES_URL: &str = "https://host:8443/frames.html";
@@ -51,6 +52,7 @@ const PAINT_CH: usize = WEB_CONTENT_PAINT_CHANNEL as usize;
 const REQUEST_CH: usize = WEB_CONTENT_REQUEST_CHANNEL as usize;
 const IMAGE_CH: usize = WEB_CONTENT_IMAGE_CHANNEL as usize;
 const KEY_CH: usize = WEB_CONTENT_KEY_CHANNEL as usize;
+const WORKER_CH: usize = WEB_CONTENT_WORKER_CHANNEL as usize;
 
 #[repr(C, align(16))]
 struct Stack([u8; STACK_SIZE]);
@@ -87,6 +89,7 @@ impl Handler for HandlerImpl {
         recv(channels, PAINT_CH);
         recv(channels, IMAGE_CH);
         recv(channels, KEY_CH);
+        recv(channels, WORKER_CH);
         Ok(())
     }
 }
@@ -156,11 +159,12 @@ fn drain(page: &mut Page, queue: &mut TaskQueue) {
         match task {
             Task::Script(source) => {
                 let base = page.url().cloned();
-                if run_dom_with(page.document_mut(), &source, |path| {
+                let mut load = |path: &str| {
                     let url = Url::parse(path, base.as_ref()).ok()?;
                     fetch_bytes(&url)
-                })
-                .is_err()
+                };
+                if run_dom_worker(page.document_mut(), &source, &mut load, &mut GuestWorker)
+                    .is_err()
                 {
                     failed = true;
                 }
@@ -292,4 +296,37 @@ fn body_region() -> &'static [u8] {
     // SAFETY: the system description maps `BODY_CAP` bytes at `BODY_VADDR`.
     // `request_server` finished writing them before the acquire fence above.
     unsafe { core::slice::from_raw_parts(BODY_VADDR as *const u8, BODY_CAP) }
+}
+
+struct GuestWorker;
+
+impl MessageSlot for GuestWorker {
+    fn open(&mut self) -> bool {
+        worker_page().occupy()
+    }
+
+    fn exchange(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
+        exchange_worker(bytes)
+    }
+}
+
+fn exchange_worker(bytes: &[u8]) -> Option<Vec<u8>> {
+    if !worker_page().post(bytes) {
+        return None;
+    }
+    fence(Ordering::Release);
+    Channel::new(WORKER_CH).notify();
+    microkit_cothread_wait_on_channel(WORKER_CH);
+    fence(Ordering::Acquire);
+    let page = worker_page();
+    if page.state != WORKER_STATE_OK {
+        return None;
+    }
+    Some(page.message().to_vec())
+}
+
+fn worker_page() -> &'static mut WorkerPage {
+    // SAFETY: the system description maps the worker page at `WORKER_VADDR`.
+    // Microkit zeroes it. This domain and `web_worker` take turns writing it.
+    unsafe { &mut *(WORKER_VADDR as *mut WorkerPage) }
 }

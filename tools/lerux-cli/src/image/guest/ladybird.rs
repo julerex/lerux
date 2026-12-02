@@ -210,14 +210,15 @@ mod tests {
             "sddf-net-copy.elf",
             "sddf-request-server.elf",
             "sddf-image-decoder.elf",
+            "sddf-web-worker.elf",
         ] {
             assert!(xml.contains(&format!("path=\"{image}\"")), "{image}");
         }
         for absent in ["sddf-blk-driver.elf", "sddf-fatfs.elf", "sddf-shell.elf"] {
             assert!(!xml.contains(absent), "{absent}");
         }
-        assert_eq!(xml.matches("<protection_domain ").count(), 13);
-        assert_eq!(xml.matches("<channel>").count(), 15);
+        assert_eq!(xml.matches("<protection_domain ").count(), 14);
+        assert_eq!(xml.matches("<channel>").count(), 16);
         assert!(!xml.contains("pp="));
         assert!(!xml.contains("name=\"blk_"));
     }
@@ -253,6 +254,7 @@ mod tests {
             ("web_content", 2, 2000),
             ("request_server", 2, 2000),
             ("image_decoder", 2, 2000),
+            ("web_worker", 2, 2000),
             ("browser_ui", 1, 1000),
         ] {
             let line = format!(
@@ -294,6 +296,11 @@ mod tests {
             ("image_decoder", IMAGE_DECODER_CHANNEL),
             ("web_content", lerux_ladybird_gfx::WEB_CONTENT_KEY_CHANNEL),
             ("browser_ui", lerux_ladybird_gfx::BROWSER_UI_KEY_CHANNEL),
+            (
+                "web_content",
+                lerux_ladybird_gfx::WEB_CONTENT_WORKER_CHANNEL,
+            ),
+            ("web_worker", lerux_ladybird_gfx::WEB_WORKER_CHANNEL),
         ] {
             assert!(
                 xml.contains(&format!("<end pd=\"{pd}\" id=\"{id}\" />")),
@@ -370,10 +377,11 @@ mod tests {
 
     fn assert_web_content_maps_only_the_shared_pages(xml: &str) {
         let web = domain(xml, "web_content");
-        assert_eq!(web.matches("<map ").count(), 7);
+        assert_eq!(web.matches("<map ").count(), 8);
         assert!(web.contains(&format!("mr=\"{IMAGE_REGION}\"")));
         assert!(web.contains(&format!("mr=\"{ENCODED_REGION}\"")));
         assert!(web.contains(&format!("mr=\"{PIXEL_REGION}\"")));
+        assert!(web.contains("mr=\"ladybird_worker\""));
         assert!(web.contains("mr=\"ladybird_control\""));
         assert!(web.contains("mr=\"ladybird_bitmap\""));
         assert!(web.contains(&format!("mr=\"{REQUEST_REGION}\"")));

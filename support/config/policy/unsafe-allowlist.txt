@@ -1,4 +1,5 @@
 lerux-ladybird/crates/lerux-ladybird-gfx/src/control.rs
+lerux-ladybird/crates/lerux-ladybird-gfx/src/worker.rs
 lerux-ladybird/crates/net/lerux-ladybird-http/src/page.rs
 lerux-ladybird/pds/browser-ui/src/gpu.rs
 lerux-ladybird/pds/browser-ui/src/main.rs
@@ -7,6 +8,7 @@ lerux-ladybird/pds/request-server/src/main.rs
 lerux-ladybird/pds/request-server/src/net.rs
 lerux-ladybird/pds/request-server/src/net_device.rs
 lerux-ladybird/pds/web-content/src/main.rs
+lerux-ladybird/pds/web-worker/src/main.rs
 support/payload/fixtures/prog/smoke.rs
 support/payload/verify/device/serial-tx-backpressure/replay/src/main.rs
 support/payload/verify/device/cothread-contract/replay/src/main.rs

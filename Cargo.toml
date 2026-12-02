@@ -85,6 +85,7 @@ members = [
     "lerux-ladybird/pds/web-content",
     "lerux-ladybird/pds/request-server",
     "lerux-ladybird/pds/image-decoder",
+    "lerux-ladybird/pds/web-worker",
 ]
 
 [workspace.dependencies]

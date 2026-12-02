@@ -41,7 +41,7 @@ use lerux_ladybird_image::{
     PIXEL_VADDR, WEB_CONTENT_IMAGE_CHANNEL,
 };
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{run_dom_worker, Fetch, MessageSlot, Page, Raster, Task, TaskQueue};
+use lerux_ladybird_web::{run_dom_worker, Fetch, MessageSlot, Raster, Session, Task, TaskQueue};
 
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
 const FRAMES_URL: &str = "https://host:8443/frames.html";
@@ -95,23 +95,23 @@ impl Handler for HandlerImpl {
 }
 
 extern "C" fn worker() {
-    let mut page = Page::new();
+    let mut session = Session::new();
     let mut queue = TaskQueue::default();
     for url in [FIXTURE_URL, FRAMES_URL, IMAGE_URL, SCRIPT_URL] {
-        if !prepare(&mut page, url) {
+        if !prepare(&mut session, url) {
             continue;
         }
-        queue.enqueue(page.document());
-        drain(&mut page, &mut queue);
+        queue.enqueue(session.document());
+        drain(&mut session, &mut queue);
     }
     loop {
         microkit_cothread_wait_on_channel(KEY_CH);
         fence(Ordering::Acquire);
-        on_command(&mut page, &mut queue);
+        on_command(&mut session, &mut queue);
     }
 }
 
-fn on_command(page: &mut Page, queue: &mut TaskQueue) {
+fn on_command(session: &mut Session, queue: &mut TaskQueue) {
     let (cmd, bytes) = {
         let control = control_page();
         let cmd = control.cmd;
@@ -123,9 +123,9 @@ fn on_command(page: &mut Page, queue: &mut TaskQueue) {
         let Ok(text) = core::str::from_utf8(&bytes) else {
             return;
         };
-        if prepare(page, text) {
-            queue.enqueue(page.document());
-            drain(page, queue);
+        if prepare(session, text) {
+            queue.enqueue(session.document());
+            drain(session, queue);
         }
         return;
     }
@@ -133,57 +133,68 @@ fn on_command(page: &mut Page, queue: &mut TaskQueue) {
         let Some(&byte) = bytes.first() else {
             return;
         };
-        if byte == b'\t' {
-            page.focus_tab();
+        if byte == b']' {
+            if session.select_other() {
+                paint_current(session, false);
+            }
             return;
         }
-        if (byte == b'\r' || byte == b'\n') && page.activate(fetch, load_image) {
-            queue.enqueue(page.document());
-            drain(page, queue);
+        if byte == b'\t' {
+            session.focus_tab();
+            return;
+        }
+        if (byte == b'\r' || byte == b'\n') && session.activate(fetch, load_image) {
+            queue.enqueue(session.document());
+            drain(session, queue);
         }
     }
 }
 
-fn prepare(page: &mut Page, text: &str) -> bool {
+fn prepare(session: &mut Session, text: &str) -> bool {
     let Ok(url) = Url::parse(text, None) else {
         return false;
     };
-    page.navigate_with(url, fetch, load_image)
+    session.navigate_with(url, fetch, load_image)
 }
 
 /// Drain the HTML task queue. Scripts finish before paint. The queue is not
 /// the notification pump: the root still forwards notifications to this worker.
-fn drain(page: &mut Page, queue: &mut TaskQueue) {
+fn drain(session: &mut Session, queue: &mut TaskQueue) {
     let mut failed = false;
     while let Some(task) = queue.pop() {
         match task {
             Task::Script(source) => {
-                let base = page.url().cloned();
+                let base = session.url().cloned();
                 let mut load = |path: &str| {
                     let url = Url::parse(path, base.as_ref()).ok()?;
                     fetch_bytes(&url, None)
                 };
-                if run_dom_worker(page.document_mut(), &source, &mut load, &mut GuestWorker)
+                if run_dom_worker(session.document_mut(), &source, &mut load, &mut GuestWorker)
                     .is_err()
                 {
                     failed = true;
                 }
             }
-            Task::Paint => {
-                let Some(mut bitmap) = Bitmap::frame(shared_bitmap()) else {
-                    return;
-                };
-                page.paint(&mut bitmap);
-                let location = page.url().map(ToString::to_string).unwrap_or_default();
-                publish(
-                    page.document().title_text().as_bytes(),
-                    failed,
-                    location.as_bytes(),
-                );
-                microkit_cothread_wait_on_channel(PAINT_CH);
-            }
+            Task::Paint => paint_current(session, failed),
         }
     }
+}
+
+/// Republish the active tab. Switching tabs uses this path so scripts stay idle.
+fn paint_current(session: &mut Session, failed: bool) {
+    let Some(mut bitmap) = Bitmap::frame(shared_bitmap()) else {
+        return;
+    };
+    session.paint(&mut bitmap);
+    let location = session.url().map(ToString::to_string).unwrap_or_default();
+    publish(
+        session.document().title_text().as_bytes(),
+        failed,
+        location.as_bytes(),
+        session.tab_count(),
+        session.tab_active(),
+    );
+    microkit_cothread_wait_on_channel(PAINT_CH);
 }
 
 fn recv(channels: ChannelSet, index: usize) {
@@ -257,11 +268,12 @@ fn load_image(url: &Url) -> Option<Raster> {
     })
 }
 
-fn publish(title: &[u8], failed: bool, location: &[u8]) {
+fn publish(title: &[u8], failed: bool, location: &[u8], tabs: u32, active: u32) {
     let page = control_page();
     page.set_title(title);
     page.set_script_error(failed);
     page.set_location(location);
+    page.set_tabs(tabs, active);
     page.bump_paint();
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;

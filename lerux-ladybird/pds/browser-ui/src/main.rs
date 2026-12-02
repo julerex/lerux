@@ -176,7 +176,9 @@ fn show_paint() {
         address[..n].copy_from_slice(&line.bytes[..n]);
         n
     };
-    if gpu::present(&address[..address_len]).is_err() {
+    let tabs = control_page().tab_count();
+    let active = control_page().tab_active();
+    if gpu::present(&address[..address_len], tabs, active).is_err() {
         return;
     }
     if let Some(line) = pixel {

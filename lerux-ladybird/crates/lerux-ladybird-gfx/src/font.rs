@@ -2,7 +2,8 @@
 //!
 //! The cell is 8 by 8. Bit 7 of each row is the leftmost pixel. There is no
 //! scale: one set bit is one pixel. The set is the characters in `lerux`,
-//! `lerux-http-fixture`, and `Lenna`.
+//! `lerux-http-fixture`, and `Lenna`, plus the digits `1` and `2` the tab
+//! strip paints.
 
 use crate::{Bitmap, Color};
 
@@ -29,6 +30,14 @@ const GLYPHS: &[Entry] = &[
     Entry {
         ch: b'-',
         rows: [0x00, 0x00, 0x00, 0x7C, 0x00, 0x00, 0x00, 0x00],
+    },
+    Entry {
+        ch: b'1',
+        rows: [0x40, 0xC0, 0x40, 0x40, 0x40, 0x40, 0xE0, 0x00],
+    },
+    Entry {
+        ch: b'2',
+        rows: [0x60, 0x90, 0x10, 0x20, 0x40, 0x80, 0xF0, 0x00],
     },
     Entry {
         ch: b'L',
@@ -84,7 +93,7 @@ const GLYPHS: &[Entry] = &[
     },
 ];
 
-const _: () = assert!(GLYPHS.len() == 14);
+const _: () = assert!(GLYPHS.len() == 16);
 const _: () = {
     let mut index = 1;
     while index < GLYPHS.len() {

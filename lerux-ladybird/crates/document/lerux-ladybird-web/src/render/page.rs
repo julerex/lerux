@@ -270,6 +270,14 @@ impl Page {
         element.href().map(String::from)
     }
 
+    fn link_target(&self, index: usize) -> Option<String> {
+        let element = element_by_index(self.document.children(), index)?;
+        if element.name() != "a" {
+            return None;
+        }
+        element.target().map(String::from)
+    }
+
     /// Submit the form that contains `index`.
     ///
     /// An empty action is the current document URL. A GET form puts named text
@@ -322,6 +330,160 @@ impl Page {
             return false;
         };
         text.element_index() == Some(index)
+    }
+}
+
+/// Two top-level navigables. The active one is the page that gets painted.
+pub struct Session {
+    first: Page,
+    second: Option<Page>,
+    active: usize,
+}
+
+impl Session {
+    /// One empty tab.
+    #[expect(
+        clippy::new_without_default,
+        reason = "Default would be a second constructor for the same session"
+    )]
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            first: Page::new(),
+            second: None,
+            active: 0,
+        }
+    }
+
+    #[must_use]
+    pub fn document(&self) -> &Document {
+        self.active_ref().document()
+    }
+
+    pub fn document_mut(&mut self) -> &mut Document {
+        self.active_page().document_mut()
+    }
+
+    #[must_use]
+    pub fn url(&self) -> Option<&Url> {
+        self.active_ref().url()
+    }
+
+    /// How many tabs hold a document. The first tab counts even when it is empty.
+    #[must_use]
+    pub const fn tab_count(&self) -> u32 {
+        if self.second.is_some() {
+            2
+        } else {
+            1
+        }
+    }
+
+    #[must_use]
+    pub const fn tab_active(&self) -> u32 {
+        if self.active == 0 {
+            0
+        } else {
+            1
+        }
+    }
+
+    #[must_use]
+    pub fn navigate(&mut self, url: Url, load: impl FnMut(Fetch<'_>) -> Option<String>) -> bool {
+        self.navigate_with(url, load, |_| None)
+    }
+
+    #[must_use]
+    pub fn navigate_with(
+        &mut self,
+        url: Url,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        self.active_page().navigate_with(url, load, image)
+    }
+
+    pub fn focus_tab(&mut self) -> bool {
+        self.active_page().focus_tab()
+    }
+
+    /// Activate the focused control. `target="_blank"` opens the other tab.
+    ///
+    /// Both slots already holding a document leaves this tab unchanged.
+    pub fn activate(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        let blank = {
+            let page = self.active_ref();
+            page.focus.and_then(|index| {
+                let href = page.link_href(index)?;
+                let new_tab = page
+                    .link_target(index)
+                    .is_some_and(|target| target.eq_ignore_ascii_case("_blank"));
+                Some((href, new_tab))
+            })
+        };
+        if let Some((href, true)) = blank {
+            return self.open_blank(&href, load, image);
+        }
+        self.active_page().activate(load, image)
+    }
+
+    /// Paint the other tab again. Returns false when only one tab exists.
+    pub fn select_other(&mut self) -> bool {
+        if self.second.is_none() {
+            return false;
+        }
+        self.active ^= 1;
+        true
+    }
+
+    pub fn paint(&self, bitmap: &mut Bitmap<'_>) {
+        self.active_ref().paint(bitmap);
+    }
+
+    fn open_blank(
+        &mut self,
+        href: &str,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        if self.second.is_some() {
+            return false;
+        }
+        let Some(base) = self.active_ref().url().cloned() else {
+            return false;
+        };
+        let Ok(next) = Url::parse(href, Some(&base)) else {
+            return false;
+        };
+        let mut page = Page::new();
+        if !page.navigate_with(next, load, image) {
+            return false;
+        }
+        self.second = Some(page);
+        self.active = 1;
+        true
+    }
+
+    fn active_ref(&self) -> &Page {
+        if self.active == 1
+            && let Some(page) = self.second.as_ref()
+        {
+            return page;
+        }
+        &self.first
+    }
+
+    fn active_page(&mut self) -> &mut Page {
+        if self.active == 1
+            && let Some(page) = self.second.as_mut()
+        {
+            return page;
+        }
+        &mut self.first
     }
 }
 

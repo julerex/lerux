@@ -76,11 +76,13 @@ pub struct ControlPage {
     /// Length of the URL the address line shows after a navigation.
     pub url_len: u32,
     pub url_bytes: [u8; CMD_CAP],
+    /// Low byte is the tab count, 1 or 2. The next byte is the active index.
+    pub tabs: u32,
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
 const _: () = assert!(align_of::<ControlPage>() <= 8);
-const _: () = assert!(size_of::<ControlPage>() == 7 * size_of::<u32>() + TITLE_CAP + 2 * CMD_CAP);
+const _: () = assert!(size_of::<ControlPage>() == size_of::<[u32; 8]>() + TITLE_CAP + 2 * CMD_CAP);
 
 /// A zeroed control page. Padding stays zero.
 #[must_use]
@@ -140,6 +142,28 @@ impl ControlPage {
         self.url_bytes[..n].copy_from_slice(&bytes[..n]);
         self.url_bytes[n..].fill(0);
         self.url_len = u32::try_from(n).unwrap_or(0);
+    }
+
+    /// Record how many top-level tabs exist and which one is painted.
+    pub fn set_tabs(&mut self, count: u32, active: u32) {
+        self.tabs = count.min(2) | (active.min(1) << 8);
+    }
+
+    /// Tab count stored by [`Self::set_tabs`]. Zero means one tab.
+    #[must_use]
+    pub const fn tab_count(self) -> u32 {
+        let count = self.tabs & 0xff;
+        if count == 0 {
+            1
+        } else {
+            count
+        }
+    }
+
+    /// Active tab index stored by [`Self::set_tabs`].
+    #[must_use]
+    pub const fn tab_active(self) -> u32 {
+        (self.tabs >> 8) & 0xff
     }
 
     /// The URL bytes [`Self::url_len`] names.

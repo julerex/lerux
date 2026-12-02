@@ -146,6 +146,25 @@ fn fixture_text_has_glyphs_and_other_characters_do_not() {
 }
 
 #[test]
+fn tab_digits_paint_ink() {
+    for ch in ['1', '2'] {
+        let mut storage = frame();
+        let mut bitmap = Bitmap::frame(&mut storage).expect("frame");
+        white(&mut bitmap);
+        glyph(ch)
+            .expect("digit")
+            .paint(&mut bitmap, 0, 0, Color::BLACK);
+        assert!(bitmap.pixel_line().is_some(), "{ch}");
+        assert!(
+            (0..GLYPH_HEIGHT)
+                .any(|y| (0..GLYPH_WIDTH).any(|x| bitmap.pixel(x, y) == Some(Color::BLACK))),
+            "{ch}"
+        );
+    }
+    assert_ne!(glyph('1'), glyph('2'));
+}
+
+#[test]
 fn capital_l_is_a_stem_and_a_foot() {
     let mut storage = frame();
     let mut bitmap = Bitmap::frame(&mut storage).expect("frame");

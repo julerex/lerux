@@ -1,7 +1,7 @@
 use lerux_ladybird_gfx::{Bitmap, Color, FRAME_BYTES};
 use lerux_ladybird_html::{Children, Document, Node};
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::Page;
+use lerux_ladybird_web::{Page, Session};
 
 const FIRST: &str = "<!DOCTYPE html><html><head><title>one</title></head><body><p><a href=\"second.html\">go</a></p></body></html>";
 const SECOND: &str = "<!DOCTYPE html><html><head><title>two</title></head><body><p>top</p><p id=mark>later</p></body></html>";
@@ -373,4 +373,58 @@ fn post_form_with_an_empty_action_uses_the_current_url() {
         page.url().expect("url").to_string(),
         "https://host:8443/post.html"
     );
+}
+
+#[test]
+fn a_blank_target_opens_the_second_tab_and_select_returns() {
+    let mut session = Session::new();
+    let loaded = session.navigate(url("https://host:8443/tabs.html"), |_| {
+        Some("<title>home</title><a href=\"/other.html\" target=_blank>x</a>".into())
+    });
+    assert!(loaded);
+    assert_eq!(session.tab_count(), 1);
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert_eq!(next.path(), "/other.html");
+            assert!(next.body.is_none());
+            Some("<title>other</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(session.document().title_text(), "other");
+    assert_eq!(session.tab_count(), 2);
+    assert_eq!(session.tab_active(), 1);
+    assert!(session.select_other());
+    assert_eq!(session.document().title_text(), "home");
+    assert_eq!(session.tab_active(), 0);
+    assert!(!session.activate(
+        |next| {
+            panic!("held slots must not fetch {}", next.path());
+        },
+        |_| None
+    ));
+    assert_eq!(session.document().title_text(), "home");
+    assert!(session.select_other());
+    assert_eq!(session.document().title_text(), "other");
+}
+
+#[test]
+fn a_self_target_stays_on_the_open_tab() {
+    let mut session = Session::new();
+    let loaded = session.navigate(url("https://host:8443/tabs.html"), |_| {
+        Some("<title>home</title><a href=\"/other.html\" target=_self>x</a>".into())
+    });
+    assert!(loaded);
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert_eq!(next.path(), "/other.html");
+            Some("<title>other</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(session.tab_count(), 1);
+    assert_eq!(session.document().title_text(), "other");
+    assert!(!session.select_other());
 }

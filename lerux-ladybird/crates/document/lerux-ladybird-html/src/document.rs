@@ -62,6 +62,7 @@ enum NodeData {
         id: Option<Box<str>>,
         class: Option<Box<str>>,
         href: Option<Box<str>>,
+        target: Option<Box<str>>,
         src: Option<Box<str>>,
         action: Option<Box<str>>,
         method: Option<Box<str>>,
@@ -374,6 +375,13 @@ impl Document {
         href.as_deref()
     }
 
+    fn target_attribute(&self, node: NodeId) -> Option<&str> {
+        let NodeData::Element { target, .. } = &self.nodes[node.0].data else {
+            unreachable!("element id");
+        };
+        target.as_deref()
+    }
+
     fn src_attribute(&self, node: NodeId) -> Option<&str> {
         let NodeData::Element { src, .. } = &self.nodes[node.0].data else {
             unreachable!("element id");
@@ -484,6 +492,14 @@ impl<'a> Element<'a> {
     #[must_use]
     pub fn href(&self) -> Option<&'a str> {
         self.document.href_attribute(self.node)
+    }
+
+    /// The `target` attribute as the start tag wrote it.
+    ///
+    /// `_blank` asks for another top-level navigable.
+    #[must_use]
+    pub fn target(&self) -> Option<&'a str> {
+        self.document.target_attribute(self.node)
     }
 
     /// The `src` attribute as the start tag wrote it.

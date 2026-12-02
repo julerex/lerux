@@ -59,11 +59,11 @@ pub fn install() {
     }
 }
 
-pub fn present(address: &[u8]) -> Result<(), ()> {
+pub fn present(address: &[u8], tabs: u32, active: u32) -> Result<(), ()> {
     let rect = frame_rect();
     request_display()?;
     copy_frame();
-    paint_address(address);
+    paint_address(address, tabs, active);
     if !FRAMED.load(Ordering::Relaxed) {
         create_frame(rect)?;
         FRAMED.store(true, Ordering::Relaxed);
@@ -141,7 +141,7 @@ fn copy_frame() {
     }
 }
 
-fn paint_address(text: &[u8]) {
+fn paint_address(text: &[u8], tabs: u32, active: u32) {
     let bytes = unsafe {
         core::slice::from_raw_parts_mut(gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8, SCANOUT_BYTES)
     };
@@ -161,14 +161,35 @@ fn paint_address(text: &[u8]) {
             bitmap.set_pixel(x, y, bar);
         }
     }
+    let count = tabs.clamp(1, 2);
+    let strip = i32::try_from(count).unwrap_or(1) * 8;
     let mut cursor = 4;
     for &byte in text {
         if let Some(glyph) = glyph(byte as char) {
             glyph.paint(&mut bitmap, cursor, 4, Color::WHITE);
         }
         cursor += 8;
-        if cursor > width - 8 {
+        if cursor > width - strip - 8 {
             break;
+        }
+    }
+    paint_tabs(&mut bitmap, count, active, width);
+}
+
+fn paint_tabs(bitmap: &mut Bitmap<'_>, count: u32, active: u32, width: i32) {
+    let dim = Color {
+        b: 0xaa,
+        g: 0xaa,
+        r: 0xaa,
+        a: 0xff,
+    };
+    for index in 0..count {
+        let place = i32::try_from(count - index).unwrap_or(1);
+        let x = width - 8 * place;
+        let color = if index == active { Color::WHITE } else { dim };
+        let label = if index == 0 { '1' } else { '2' };
+        if let Some(mark) = glyph(label) {
+            mark.paint(bitmap, x, 0, color);
         }
     }
 }

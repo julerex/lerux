@@ -236,6 +236,9 @@ script = [
   { send = "\u001bhttps://host:8443/go\r", expect = "title lerux\npixel 000000ff" },
   { send = "\u001bhttps://host:8443/wasm.html\r", expect = "title wasm 7" },
   { send = "\u001bhttps://host:8443/worker.html\r", expect = "worker ok" },
+  { send = "\u001bhttps://host:8443/tabs.html\r", expect = "title home" },
+  { send = "\t\r", expect = "title other" },
+  { send = "]", expect = "title home" },
 ]
 
 [boards.qemu_virt_riscv64_browser_sddf]

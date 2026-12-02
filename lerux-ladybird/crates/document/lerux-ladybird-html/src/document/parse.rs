@@ -87,6 +87,7 @@ impl TreeBuilder<'_> {
                     id: attributes.id.map(Box::from),
                     class: attributes.class.map(Box::from),
                     href: attributes.href.map(Box::from),
+                    target: attributes.target.map(Box::from),
                     src: attributes.src.map(Box::from),
                     action: attributes.action.map(Box::from),
                     method: attributes.method.map(Box::from),

@@ -42,6 +42,7 @@ mod tests {
         assert_graphics_regions(&xml);
         assert_image_regions(&xml);
         assert_web_content_maps_only_the_shared_pages(&xml);
+        assert_web_worker_maps_the_request_page(&xml);
         assert_browser_ui_maps_the_client_regions(&xml);
         assert_request_server_maps_the_client_queues(&xml);
         assert_request_binding();
@@ -218,7 +219,7 @@ mod tests {
             assert!(!xml.contains(absent), "{absent}");
         }
         assert_eq!(xml.matches("<protection_domain ").count(), 14);
-        assert_eq!(xml.matches("<channel>").count(), 16);
+        assert_eq!(xml.matches("<channel>").count(), 17);
         assert!(!xml.contains("pp="));
         assert!(!xml.contains("name=\"blk_"));
     }
@@ -265,43 +266,68 @@ mod tests {
     }
 
     fn assert_channels(xml: &str) {
-        for (pd, id) in [
-            ("serial_driver", serial_image::DRIVER_TX_CHANNEL),
-            ("serial_virt_tx", serial_image::VIRT_TX_DRIVER_CHANNEL),
-            ("serial_driver", serial_image::DRIVER_RX_CHANNEL),
-            ("serial_virt_rx", serial_image::VIRT_RX_DRIVER_CHANNEL),
-            ("serial_virt_tx", serial_image::VIRT_TX_CLIENT_CHANNEL),
-            ("browser_ui", serial_image::CLIENT_TX_CHANNEL),
-            ("serial_virt_rx", serial_image::VIRT_RX_CLIENT_CHANNEL),
-            ("browser_ui", serial_image::CLIENT_RX_CHANNEL),
-            ("gpu_driver", gpu_image::DRIVER_VIRT_CHANNEL),
-            ("gpu_virt", gpu_image::VIRT_DRIVER_CHANNEL),
-            ("gpu_virt", gpu_image::VIRT_CLIENT_CHANNEL),
-            ("browser_ui", BROWSER_UI_GPU_CHANNEL),
-            ("web_content", WEB_CONTENT_PAINT_CHANNEL),
-            ("browser_ui", BROWSER_UI_PAINT_CHANNEL),
-            ("net_driver", net_image::DRIVER_RX_CHANNEL),
-            ("net_virt_rx", net_image::VIRT_RX_DRIVER_CHANNEL),
-            ("net_driver", net_image::DRIVER_TX_CHANNEL),
-            ("net_virt_tx", net_image::VIRT_TX_DRIVER_CHANNEL),
-            ("net_virt_rx", net_image::VIRT_RX_COPY_CHANNEL),
-            ("net_copy", net_image::COPY_VIRT_CHANNEL),
-            ("web_content", WEB_CONTENT_REQUEST_CHANNEL),
-            ("request_server", REQUEST_SERVER_CHANNEL),
-            ("net_copy", net_image::COPY_CLIENT_CHANNEL),
-            ("request_server", REQUEST_NET_RX_CHANNEL),
-            ("net_virt_tx", net_image::VIRT_TX_CLIENT_CHANNEL),
-            ("request_server", REQUEST_NET_TX_CHANNEL),
-            ("web_content", WEB_CONTENT_IMAGE_CHANNEL),
-            ("image_decoder", IMAGE_DECODER_CHANNEL),
-            ("web_content", lerux_ladybird_gfx::WEB_CONTENT_KEY_CHANNEL),
-            ("browser_ui", lerux_ladybird_gfx::BROWSER_UI_KEY_CHANNEL),
-            (
-                "web_content",
-                lerux_ladybird_gfx::WEB_CONTENT_WORKER_CHANNEL,
-            ),
-            ("web_worker", lerux_ladybird_gfx::WEB_WORKER_CHANNEL),
-        ] {
+        assert_serial_and_gpu_channels(xml);
+        assert_net_and_request_channels(xml);
+    }
+
+    fn assert_serial_and_gpu_channels(xml: &str) {
+        assert_channel_ends(
+            xml,
+            &[
+                ("serial_driver", serial_image::DRIVER_TX_CHANNEL),
+                ("serial_virt_tx", serial_image::VIRT_TX_DRIVER_CHANNEL),
+                ("serial_driver", serial_image::DRIVER_RX_CHANNEL),
+                ("serial_virt_rx", serial_image::VIRT_RX_DRIVER_CHANNEL),
+                ("serial_virt_tx", serial_image::VIRT_TX_CLIENT_CHANNEL),
+                ("browser_ui", serial_image::CLIENT_TX_CHANNEL),
+                ("serial_virt_rx", serial_image::VIRT_RX_CLIENT_CHANNEL),
+                ("browser_ui", serial_image::CLIENT_RX_CHANNEL),
+                ("gpu_driver", gpu_image::DRIVER_VIRT_CHANNEL),
+                ("gpu_virt", gpu_image::VIRT_DRIVER_CHANNEL),
+                ("gpu_virt", gpu_image::VIRT_CLIENT_CHANNEL),
+                ("browser_ui", BROWSER_UI_GPU_CHANNEL),
+                ("web_content", WEB_CONTENT_PAINT_CHANNEL),
+                ("browser_ui", BROWSER_UI_PAINT_CHANNEL),
+            ],
+        );
+    }
+
+    fn assert_net_and_request_channels(xml: &str) {
+        assert_channel_ends(
+            xml,
+            &[
+                ("net_driver", net_image::DRIVER_RX_CHANNEL),
+                ("net_virt_rx", net_image::VIRT_RX_DRIVER_CHANNEL),
+                ("net_driver", net_image::DRIVER_TX_CHANNEL),
+                ("net_virt_tx", net_image::VIRT_TX_DRIVER_CHANNEL),
+                ("net_virt_rx", net_image::VIRT_RX_COPY_CHANNEL),
+                ("net_copy", net_image::COPY_VIRT_CHANNEL),
+                ("web_content", WEB_CONTENT_REQUEST_CHANNEL),
+                ("request_server", REQUEST_SERVER_CHANNEL),
+                ("net_copy", net_image::COPY_CLIENT_CHANNEL),
+                ("request_server", REQUEST_NET_RX_CHANNEL),
+                ("net_virt_tx", net_image::VIRT_TX_CLIENT_CHANNEL),
+                ("request_server", REQUEST_NET_TX_CHANNEL),
+                ("web_content", WEB_CONTENT_IMAGE_CHANNEL),
+                ("image_decoder", IMAGE_DECODER_CHANNEL),
+                ("web_content", lerux_ladybird_gfx::WEB_CONTENT_KEY_CHANNEL),
+                ("browser_ui", lerux_ladybird_gfx::BROWSER_UI_KEY_CHANNEL),
+                (
+                    "web_content",
+                    lerux_ladybird_gfx::WEB_CONTENT_WORKER_CHANNEL,
+                ),
+                ("web_worker", lerux_ladybird_gfx::WEB_WORKER_CHANNEL),
+                ("web_worker", lerux_ladybird_http::WEB_WORKER_FETCH_CHANNEL),
+                (
+                    "request_server",
+                    lerux_ladybird_http::REQUEST_SERVER_WORKER_CHANNEL,
+                ),
+            ],
+        );
+    }
+
+    fn assert_channel_ends(xml: &str, ends: &[(&str, u8)]) {
+        for (pd, id) in ends {
             assert!(
                 xml.contains(&format!("<end pd=\"{pd}\" id=\"{id}\" />")),
                 "{pd} {id}"
@@ -462,6 +488,21 @@ mod tests {
         assert_eq!(config.rx.id, REQUEST_NET_RX_CHANNEL);
         assert_eq!(config.tx.id, REQUEST_NET_TX_CHANNEL);
         assert!(lerux_sddf::net_config_check_magic(&bytes));
+        let worker = lerux_image::pd_binding_bytes("sddf-web-worker", &[]).expect("worker");
+        assert_eq!(worker, [lerux_ladybird_http::WEB_WORKER_FETCH_CHANNEL]);
+    }
+
+    fn assert_web_worker_maps_the_request_page(xml: &str) {
+        let worker = domain(xml, "web_worker");
+        assert_eq!(worker.matches("<map ").count(), 3);
+        assert!(worker.contains("mr=\"ladybird_worker\""));
+        assert!(worker.contains(&format!("mr=\"{REQUEST_REGION}\"")));
+        assert!(worker.contains(&format!("mr=\"{BODY_REGION}\"")));
+        assert!(!worker.contains("net_"));
+        assert!(!worker.contains("virtio"));
+        assert!(!worker.contains("gpu_"));
+        assert!(!worker.contains("serial_"));
+        assert!(!worker.contains("<irq "));
     }
 
     fn domain<'a>(xml: &'a str, name: &str) -> &'a str {

@@ -273,10 +273,10 @@ fn fetch_bytes(url: &Url, body: Option<&str>) -> Option<Vec<u8>> {
     Channel::new(REQUEST_CH).notify();
     microkit_cothread_wait_on_channel(REQUEST_CH);
     fence(Ordering::Acquire);
-    if page.state != REQUEST_STATE_OK {
-        return None;
-    }
-    Some(body_region()[..page.body_len()].to_vec())
+    let ok = page.state == REQUEST_STATE_OK;
+    let body = ok.then(|| body_region()[..page.body_len()].to_vec());
+    page.release();
+    body
 }
 
 fn load_image(url: &Url) -> Option<Raster> {

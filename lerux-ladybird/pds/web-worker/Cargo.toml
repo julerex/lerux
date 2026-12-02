@@ -10,5 +10,9 @@ workspace = true
 [dependencies]
 lerux-cothread = { path = "../../../userspace/crates/queue/lerux-cothread" }
 lerux-ladybird-gfx = { path = "../../crates/lerux-ladybird-gfx" }
+lerux-ladybird-http = { path = "../../crates/net/lerux-ladybird-http" }
 lerux-ladybird-js = { path = "../../crates/lerux-ladybird-js" }
 sel4-microkit = { workspace = true }
+
+[build-dependencies]
+lerux-image = { path = "../../../tools/lerux-image" }

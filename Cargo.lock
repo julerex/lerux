@@ -2396,7 +2396,9 @@ name = "sddf-web-worker"
 version = "0.1.0"
 dependencies = [
  "lerux-cothread",
+ "lerux-image",
  "lerux-ladybird-gfx",
+ "lerux-ladybird-http",
  "lerux-ladybird-js",
  "sel4-microkit",
 ]

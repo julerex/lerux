@@ -93,6 +93,21 @@ impl WorkerPage {
         &self.bytes[..len.min(WORKER_CAP)]
     }
 
+    /// Replace the in-flight message with the worker's reply.
+    ///
+    /// An empty reply, a reply longer than [`WORKER_CAP`], or a call when no
+    /// message is in flight returns false and leaves the page unchanged.
+    pub fn reply(&mut self, bytes: &[u8]) -> bool {
+        if self.state != WORKER_STATE_ASK || bytes.is_empty() || bytes.len() > WORKER_CAP {
+            return false;
+        }
+        let n = bytes.len();
+        self.bytes[..n].copy_from_slice(bytes);
+        self.bytes[n..].fill(0);
+        self.len = u32::try_from(n).unwrap_or(0);
+        true
+    }
+
     /// Keep the posted bytes and mark the reply ready.
     ///
     /// Returns false when no message is in flight.

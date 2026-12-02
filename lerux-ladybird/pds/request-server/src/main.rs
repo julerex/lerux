@@ -17,7 +17,7 @@ mod net_device;
 use core::{
     cell::UnsafeCell,
     mem::size_of,
-    sync::atomic::{fence, Ordering},
+    sync::atomic::{fence, AtomicUsize, Ordering},
 };
 
 use sel4_microkit::{protection_domain, Channel, ChannelSet, Handler, Infallible};
@@ -29,7 +29,8 @@ use lerux_cothread::{
 use lerux_ladybird_http::{
     redirect_keeps_method, CookieJar, Load, RequestPage, BODY_CAP, BODY_VADDR, METHOD_GET,
     METHOD_POST, REQUEST_NET_RX_CHANNEL, REQUEST_NET_TX_CHANNEL, REQUEST_SERVER_CHANNEL,
-    REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK, REQUEST_VADDR,
+    REQUEST_SERVER_WORKER_CHANNEL, REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK,
+    REQUEST_VADDR,
 };
 use lerux_sddf::{net_client_config_t, net_config_check_magic, net_image, SDDF_NET_MAGIC};
 
@@ -39,6 +40,8 @@ const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 // the room those frames need.
 const STACK_SIZE: usize = 0x8000;
 const REQUEST_CH: usize = REQUEST_SERVER_CHANNEL as usize;
+const WORKER_FETCH_CH: usize = REQUEST_SERVER_WORKER_CHANNEL as usize;
+static REPLY: AtomicUsize = AtomicUsize::new(REQUEST_CH);
 const REQUEST_BUF_LEN: usize = 1024;
 
 #[repr(C, align(16))]
@@ -87,7 +90,11 @@ impl Handler for HandlerImpl {
     type Error = Infallible;
 
     fn notified(&mut self, channels: ChannelSet) -> Result<(), Self::Error> {
-        if channels.contains(Channel::new(REQUEST_CH)) {
+        if channels.contains(Channel::new(WORKER_FETCH_CH)) {
+            REPLY.store(WORKER_FETCH_CH, Ordering::Relaxed);
+            microkit_cothread_recv_ntfn(REQUEST_CH);
+        } else if channels.contains(Channel::new(REQUEST_CH)) {
+            REPLY.store(REQUEST_CH, Ordering::Relaxed);
             microkit_cothread_recv_ntfn(REQUEST_CH);
         }
         net::on_notify(channels);
@@ -185,7 +192,7 @@ fn finish(ok: bool) {
     } else {
         REQUEST_STATE_ERR
     };
-    Channel::new(REQUEST_CH).notify();
+    Channel::new(REPLY.load(Ordering::Relaxed)).notify();
 }
 
 fn jar() -> &'static mut CookieJar {

@@ -1640,7 +1640,11 @@ fn ladybird_web_worker() -> Domain {
         2,
         Some(budget(2000)),
         "sddf-web-worker.elf",
-        cached(&[lerux_ladybird_gfx::WORKER_REGION]),
+        cached(&[
+            lerux_ladybird_gfx::WORKER_REGION,
+            lerux_ladybird_http::REQUEST_REGION,
+            lerux_ladybird_http::BODY_REGION,
+        ]),
         None,
     )
 }
@@ -1698,6 +1702,7 @@ fn ladybird_links() -> Vec<Link> {
         ("web_content", "image_decoder", 13),
         ("browser_ui", "web_content", 14),
         ("web_content", "web_worker", 15),
+        ("web_worker", "request_server", 16),
     ])
 }
 

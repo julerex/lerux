@@ -30,6 +30,7 @@ pub(crate) enum Page {
     /// I217 shell. Console is channel 0, so the network ends are 1 and 2.
     NetShellI217,
     NetRequest,
+    WorkerFetch,
     TimerShell,
     FsSchedule,
 }
@@ -93,6 +94,7 @@ fn pages_for(crate_name: &str, board_features: &[&str]) -> Result<Vec<Page>, Ima
         "sddf-net-client" => vec![Page::SerialClient, Page::NetClient],
         "sddf-agent" => vec![Page::FsShell, Page::NetShell],
         "sddf-request-server" => vec![Page::NetRequest],
+        "sddf-web-worker" => vec![Page::WorkerFetch],
         "sddf-program" => vec![Page::SerialClient, Page::FsShell, Page::NetShell],
         "sddf-shell" => shell_pages(board_features)?,
         _ => {
@@ -154,6 +156,7 @@ fn append_page(bytes: &mut Vec<u8>, page: Page) {
             ),
         ),
         Page::NetRequest => append_net(bytes, &request_net_config()),
+        Page::WorkerFetch => bytes.push(lerux_ladybird_http::WEB_WORKER_FETCH_CHANNEL),
         Page::TimerShell => append_timer(bytes, &timer::shell_client_config()),
         Page::FsSchedule => append_schedule(bytes),
     }

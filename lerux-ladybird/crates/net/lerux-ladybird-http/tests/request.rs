@@ -1,8 +1,33 @@
 use lerux_ladybird_http::{
-    classify_redirect, redirect_keeps_method, request_page_zeroed, response_body, CookieJar, Load,
-    RedirectClass, RequestPage, ResponseBody, BODY_CAP, METHOD_GET, METHOD_POST, REQUEST_BODY_CAP,
-    REQUEST_STATE_ERR, REQUEST_STATE_IDLE, TLS_NAME, URL_CAP,
+    classify_redirect, first_line, redirect_keeps_method, request_page_zeroed, response_body,
+    CookieJar, Load, RedirectClass, RequestPage, ResponseBody, BODY_CAP, METHOD_GET, METHOD_POST,
+    REQUEST_BODY_CAP, REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_IDLE, REQUEST_STATE_OK,
+    TLS_NAME, URL_CAP, WEB_WORKER_FETCH_CHANNEL,
 };
+
+#[test]
+fn a_worker_fetch_reads_one_line_when_the_page_is_idle() {
+    let mut page = request_page_zeroed();
+    let url = b"https://host:8443/fixture.html";
+    assert!(page.prepare_get(url));
+    assert_eq!(page.state, REQUEST_STATE_IDLE);
+    assert_eq!(page.url(), url);
+    page.state = REQUEST_STATE_ASK;
+    assert!(!page.prepare_get(b"https://host:8443/other.html"));
+    assert_eq!(page.url(), url);
+    let body = b"<!DOCTYPE html>\n<html>\n";
+    assert!(page.accept_body(body.len()));
+    page.state = REQUEST_STATE_OK;
+    assert_eq!(first_line(body), b"<!DOCTYPE html>");
+    page.release();
+    assert_eq!(page.state, REQUEST_STATE_IDLE);
+    assert!(page.prepare_get(url));
+}
+
+#[test]
+fn worker_fetch_channel_is_the_configured_end() {
+    assert_eq!(WEB_WORKER_FETCH_CHANNEL, 1);
+}
 
 #[test]
 fn fixture_url_is_one_get_for_the_smoke_host() {

@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-02
 
-**Status:** Milestone 1 has landed. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
+**Status:** Milestone 2 has landed. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
 
 **Goal:** Close the gaps [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) leaves after milestone 20, in an order that can build on that image. The browser is still the one named in that file: Rust, `#![no_std]` plus `alloc`, modelled on Ladybird and rewritten in Rust, not a port of the Ladybird, Chromium, or WebKit C++ sources.
 
@@ -41,6 +41,8 @@ Out of scope: file inputs, multipart bodies, and a password field that accepts k
 **Ladybird:** `Libraries/LibWeb` cookie jar, stored by the process that performs the load. On this image that process is `request_server`.
 
 **Exit:** A host test stores one `Set-Cookie` and shows the next request to that host carrying `Cookie`. `just test-ladybird` loads a document that sets the cookie and a second document whose title is present only when the cookie came back.
+
+**Status note:** The jar in `request_server` keeps one `id=lerux` pair for `host`. The guest loads `https://host:8443/cookie.html`, then `https://host:8443/crumb`, and expects `title crumb`. Without the cookie that path is a 404. `ci` stays false.
 
 - The jar lives in `request_server`. One name and value for the host `host`. The default path is `/`. A later request to that host sends the pair.
 - `web_content` does not parse `Set-Cookie` and does not map a network queue. The cookie is applied when the response is received, before the body is published.

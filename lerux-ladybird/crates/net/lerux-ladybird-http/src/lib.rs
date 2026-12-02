@@ -9,10 +9,12 @@
 #![no_std]
 extern crate alloc;
 
+mod cookie;
 mod load;
 mod page;
 mod response;
 
+pub use cookie::CookieJar;
 pub use load::{Load, RequestError, TLS_NAME};
 pub use page::{
     request_page_zeroed, RequestPage, BODY_CAP, BODY_REGION, BODY_VADDR, METHOD_GET, METHOD_POST,

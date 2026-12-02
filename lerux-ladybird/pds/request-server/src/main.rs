@@ -27,7 +27,7 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_http::{
-    Load, RequestPage, BODY_CAP, BODY_VADDR, METHOD_POST, REQUEST_NET_RX_CHANNEL,
+    CookieJar, Load, RequestPage, BODY_CAP, BODY_VADDR, METHOD_POST, REQUEST_NET_RX_CHANNEL,
     REQUEST_NET_TX_CHANNEL, REQUEST_SERVER_CHANNEL, REQUEST_STATE_ASK, REQUEST_STATE_ERR,
     REQUEST_STATE_OK, REQUEST_VADDR,
 };
@@ -52,6 +52,13 @@ unsafe impl Sync for Stacks {}
 static STACKS: Stacks = Stacks(UnsafeCell::new(
     [const { Stack([0; STACK_SIZE]) }; STACK_SLOTS],
 ));
+
+struct JarSlot(UnsafeCell<CookieJar>);
+
+// SAFETY: the worker is the only caller, and `serve` does not re-enter itself.
+unsafe impl Sync for JarSlot {}
+
+static JAR: JarSlot = JarSlot(UnsafeCell::new(CookieJar::empty()));
 
 struct HandlerImpl;
 
@@ -111,16 +118,17 @@ fn serve() -> bool {
     let Ok(load) = Load::parse(text) else {
         return false;
     };
+    let cookie = jar().header().map(alloc::string::ToString::to_string);
     let mut request = request_buffer();
     let written = if method == METHOD_POST {
         load.write_post(&request_body, &mut request)
     } else {
-        load.write_get(&mut request)
+        load.write_get_cookie(cookie.as_deref(), &mut request)
     };
     let Ok(len) = written else {
         return false;
     };
-    match net::fetch(&request[..len], load.port(), body_region()) {
+    match net::fetch(&request[..len], load.port(), body_region(), jar()) {
         Ok(body) => page.accept_body(body),
         Err(()) => false,
     }
@@ -148,6 +156,11 @@ fn finish(ok: bool) {
         REQUEST_STATE_ERR
     };
     Channel::new(REQUEST_CH).notify();
+}
+
+fn jar() -> &'static mut CookieJar {
+    // SAFETY: the worker calls `serve` one request at a time.
+    unsafe { &mut *JAR.0.get() }
 }
 
 fn request_page() -> &'static mut RequestPage {

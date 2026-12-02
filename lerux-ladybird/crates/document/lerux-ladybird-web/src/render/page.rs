@@ -166,6 +166,7 @@ impl Page {
         };
         self.images = images;
         self.focus = None;
+        self.pressed = None;
         true
     }
 
@@ -325,7 +326,12 @@ impl Page {
             return None;
         };
         let styled = StyledDocument::new(&self.document, &sheet);
-        match styled.layout().paintables().hit_test(x, y) {
+        let sizes = image_sizes(&self.images);
+        match styled
+            .layout_with(&sizes)
+            .paintables()
+            .hit_test(x, y.wrapping_add(self.scroll))
+        {
             Some(crate::painting::Hit::Text(text)) => text.element_index(),
             Some(crate::painting::Hit::Box(block)) => block.element().map(Element::index),
             None => None,

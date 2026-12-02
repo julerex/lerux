@@ -56,6 +56,8 @@ pub struct Page {
     images: Vec<(usize, Raster)>,
     focus: Option<usize>,
     pressed: Option<usize>,
+    /// A classic script failed while this document was parsed.
+    script_error: bool,
 }
 
 impl Page {
@@ -74,6 +76,7 @@ impl Page {
             images: Vec::new(),
             focus: None,
             pressed: None,
+            script_error: false,
         }
     }
 
@@ -122,20 +125,43 @@ impl Page {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
-        self.navigate_request(url, None, load, image)
+        self.navigate_request(url, None, load, image, |_, _, _| false)
+    }
+
+    /// [`Self::navigate_with`], running each classic script at its end tag.
+    ///
+    /// `scripts` returns true when the script fails. `document.write` in that
+    /// callback inserts into the open parser. The result is stored for
+    /// [`Session::take_script_error`].
+    #[must_use]
+    pub fn navigate_with_scripts<F>(
+        &mut self,
+        url: Url,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+        scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
+        self.navigate_request(url, None, load, image, scripts)
     }
 
     /// [`Self::navigate_with`] for a POST whose entity is `body`.
     ///
     /// The URL query is the resolved action. The fields stay in `body`, so a
     /// fragment-only match still fetches when a body is present.
-    fn navigate_request(
+    fn navigate_request<F>(
         &mut self,
         url: Url,
         body: Option<&str>,
         mut load: impl FnMut(Fetch<'_>) -> Option<String>,
         mut image: impl FnMut(&Url) -> Option<Raster>,
-    ) -> bool {
+        mut scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
         if body.is_none()
             && self
                 .url
@@ -149,7 +175,12 @@ impl Page {
         let Some(html) = load(Fetch { url: &url, body }) else {
             return false;
         };
-        let document = Document::parse(&html);
+        let mut failed = false;
+        let document = Document::parse_with(&html, |document, source, write| {
+            if scripts(document, source, write) {
+                failed = true;
+            }
+        });
         let child = load_child(&url, &document, &mut |child_url| {
             load(Fetch {
                 url: child_url,
@@ -167,6 +198,7 @@ impl Page {
         self.images = images;
         self.focus = None;
         self.pressed = None;
+        self.script_error = failed;
         true
     }
 
@@ -306,12 +338,12 @@ impl Page {
             let Ok(next) = Url::parse(action, Some(&base)) else {
                 return false;
             };
-            return self.navigate_request(next, Some(&fields), load, image);
+            return self.navigate_request(next, Some(&fields), load, image, |_, _, _| false);
         }
         let Some(next) = form_target(&base, action, &fields) else {
             return false;
         };
-        self.navigate_request(next, None, load, image)
+        self.navigate_request(next, None, load, image, |_, _, _| false)
     }
 
     /// Front-most element under `(x, y)` in the 320 by 64 page.
@@ -414,6 +446,32 @@ impl Session {
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
         self.active_page().navigate_with(url, load, image)
+    }
+
+    /// [`Self::navigate_with`], running each classic script at its end tag.
+    #[must_use]
+    pub fn navigate_with_scripts<F>(
+        &mut self,
+        url: Url,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+        scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
+        self.active_page()
+            .navigate_with_scripts(url, load, image, scripts)
+    }
+
+    /// Whether the document just parsed had a failing classic script.
+    ///
+    /// The flag clears, so a later paint does not repeat it.
+    pub fn take_script_error(&mut self) -> bool {
+        let page = self.active_page();
+        let failed = page.script_error;
+        page.script_error = false;
+        failed
     }
 
     pub fn focus_tab(&mut self) -> bool {

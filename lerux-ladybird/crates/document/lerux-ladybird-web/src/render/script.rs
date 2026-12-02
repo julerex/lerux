@@ -1,8 +1,10 @@
 //! Classic scripts and the HTML task queue.
 //!
 //! The queue is drained by the `web_content` worker. It is not the Microkit
-//! notification pump. A classic script runs after the tree is built and before
-//! paint. A failure leaves the document in place and is reported to the caller.
+//! notification pump. [`crate::page`] runs a parser-inserted script when its
+//! end tag is reached, which is when `document.write` can extend the input.
+//! A script queued after the tree is built no longer extends that input.
+//! A failure leaves the document in place and is reported to the caller.
 
 use alloc::{collections::VecDeque, format, string::String, vec::Vec};
 
@@ -29,6 +31,11 @@ impl TaskQueue {
         for source in document.classic_scripts() {
             self.tasks.push_back(Task::Script(source));
         }
+        self.tasks.push_back(Task::Paint);
+    }
+
+    /// Queue paint only. The document's scripts already ran at their end tags.
+    pub fn enqueue_paint(&mut self) {
         self.tasks.push_back(Task::Paint);
     }
 
@@ -86,10 +93,14 @@ struct DomHost<'a> {
     document: &'a mut Document,
     load: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
     slot: &'a mut dyn MessageSlot,
+    write: &'a mut dyn FnMut(&str),
 }
 
 impl Host for DomHost<'_> {
     fn call(&mut self, this: Option<u32>, name: &str, args: &[Value]) -> Result<Value, Error> {
+        if let Some(value) = self.stream_write(this, name, args) {
+            return Ok(value);
+        }
         if this.is_none() && name == "Worker" {
             if !self.slot.open() {
                 return Err(Error::runtime());
@@ -166,6 +177,29 @@ impl Host for DomHost<'_> {
     }
 }
 
+impl DomHost<'_> {
+    /// `document.write` and `document.writeln` while a parse is open.
+    ///
+    /// After the parser has finished, the writer discards the text. The call
+    /// does not insert tokens and does not replace the document.
+    fn stream_write(&mut self, this: Option<u32>, name: &str, args: &[Value]) -> Option<Value> {
+        if this != Some(DOCUMENT_ID) || (name != "write" && name != "writeln") {
+            return None;
+        }
+        let mut text = String::new();
+        for arg in args {
+            if let Value::String(chunk) = arg {
+                text.push_str(chunk);
+            }
+        }
+        if name == "writeln" {
+            text.push('\n');
+        }
+        (self.write)(&text);
+        Some(Value::Undefined)
+    }
+}
+
 /// Run one classic script against `document`.
 ///
 /// `document`, `getElementById`, `title`, and `textContent` are the bound names.
@@ -207,10 +241,32 @@ pub fn run_dom_worker(
     load: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     slot: &mut dyn MessageSlot,
 ) -> Result<Value, Error> {
+    let mut discard = |_: &str| {};
+    run_dom_stream(document, source, load, slot, &mut discard)
+}
+
+/// [`run_dom_worker`], and pass `document.write` bytes to `write`.
+///
+/// `write` is the open parser's insertion point. A caller that has finished
+/// parsing passes a writer that drops the text, so the call does not insert
+/// tokens and does not replace the document.
+///
+/// # Errors
+///
+/// Returns [`Error`] when the script fails. Bytes already passed to `write`
+/// stay inserted.
+pub fn run_dom_stream(
+    document: &mut Document,
+    source: &str,
+    load: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    slot: &mut dyn MessageSlot,
+    write: &mut dyn FnMut(&str),
+) -> Result<Value, Error> {
     let mut host = DomHost {
         document,
         load,
         slot,
+        write,
     };
     lerux_ladybird_js::run_in(
         source,

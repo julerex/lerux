@@ -41,7 +41,9 @@ use lerux_ladybird_image::{
     PIXEL_VADDR, WEB_CONTENT_IMAGE_CHANNEL,
 };
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{run_dom_worker, Fetch, MessageSlot, Raster, Session, Task, TaskQueue};
+use lerux_ladybird_web::{
+    run_dom_stream, run_dom_worker, Fetch, MessageSlot, Raster, Session, Task, TaskQueue,
+};
 
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
 const FRAMES_URL: &str = "https://host:8443/frames.html";
@@ -101,7 +103,7 @@ extern "C" fn worker() {
         if !prepare(&mut session, url) {
             continue;
         }
-        queue.enqueue(session.document());
+        queue.enqueue_paint();
         drain(&mut session, &mut queue);
     }
     loop {
@@ -137,7 +139,7 @@ fn on_navigate(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
         return;
     };
     if prepare(session, text) {
-        queue.enqueue(session.document());
+        queue.enqueue_paint();
         drain(session, queue);
     }
 }
@@ -188,13 +190,20 @@ fn prepare(session: &mut Session, text: &str) -> bool {
     let Ok(url) = Url::parse(text, None) else {
         return false;
     };
-    session.navigate_with(url, fetch, load_image)
+    let base = url.clone();
+    session.navigate_with_scripts(url, fetch, load_image, move |document, source, write| {
+        let mut load = |path: &str| {
+            let target = Url::parse(path, Some(&base)).ok()?;
+            fetch_bytes(&target, None)
+        };
+        run_dom_stream(document, source, &mut load, &mut GuestWorker, write).is_err()
+    })
 }
 
 /// Drain the HTML task queue. Scripts finish before paint. The queue is not
 /// the notification pump: the root still forwards notifications to this worker.
 fn drain(session: &mut Session, queue: &mut TaskQueue) {
-    let mut failed = false;
+    let mut failed = session.take_script_error();
     while let Some(task) = queue.pop() {
         match task {
             Task::Script(source) => {

@@ -246,6 +246,7 @@ mod tests {
         assert_eq!(&reply[..2], &[0x12, 0x34]);
         assert_eq!(reply[3] & 0x0f, 0);
         assert!(answers_gateway(&reply));
+        assert!(reply.ends_with(&[10, 0, 2, 2]));
     }
 
     #[test]

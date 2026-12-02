@@ -16,12 +16,13 @@ use smoltcp::{
     iface::{Config, Interface, SocketHandle, SocketSet, SocketStorage},
     socket::{
         dhcpv4::{self, Event},
+        dns::{self, GetQueryResultError},
         tcp::{self, SocketBuffer},
     },
     time::{Duration, Instant},
     wire::{
-        EthernetAddress, HardwareAddress, IpAddress, IpCidr, IpEndpoint, IpListenEndpoint,
-        Ipv4Address,
+        DnsQueryType, EthernetAddress, HardwareAddress, IpAddress, IpCidr, IpEndpoint,
+        IpListenEndpoint, Ipv4Address,
     },
 };
 
@@ -44,6 +45,7 @@ const SPINS_PER_VIRTUAL_MS: u32 = 30_000;
 const LIMIT_MS: u64 = 30_000;
 const LOCAL_PORT: u16 = 49152;
 const GATEWAY: Ipv4Address = Ipv4Address::new(10, 0, 2, 2);
+const DNS_SERVER: Ipv4Address = Ipv4Address::new(10, 0, 2, 3);
 const STEPS: usize = 48;
 
 struct Map {
@@ -135,10 +137,14 @@ fn exchange(
     current: &str,
     jar: &mut CookieJar,
 ) -> Result<Fetched, ()> {
-    sockets
-        .connect(fd, GATEWAY.octets(), port)
-        .map_err(|_| ())?;
-    http_exchange(sockets, fd, request, out, current, jar)
+    let host = String::from(
+        lerux_ladybird_http::Load::parse(current)
+            .map_err(|_| ())?
+            .host(),
+    );
+    let addr = sockets.with_pipe(|stack| stack.resolve(&host))?;
+    sockets.connect(fd, addr, port).map_err(|_| ())?;
+    http_exchange(sockets, fd, request, out, current, &host, jar)
 }
 
 fn map() -> &'static Map {
@@ -194,6 +200,8 @@ struct Stack {
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
     tcp: SocketHandle,
+    dns: SocketHandle,
+    resolved: Option<[u8; 4]>,
     ms: u64,
     op_start: u64,
     local_port: u16,
@@ -210,13 +218,15 @@ impl Stack {
             &mut device,
             Instant::from_millis(0),
         );
-        let (sockets, dhcp, tcp) = socket_set();
+        let (sockets, dhcp, tcp, dns) = socket_set();
         Self {
             device,
             iface,
             sockets,
             dhcp,
             tcp,
+            dns,
+            resolved: None,
             ms: 0,
             op_start: 0,
             local_port: LOCAL_PORT,
@@ -301,6 +311,77 @@ impl Stack {
     fn within_budget(&self) -> bool {
         self.ms.saturating_sub(self.op_start) < LIMIT_MS
     }
+
+    /// Ask `10.0.2.3` for one A record. `host` is cached after the first answer.
+    fn resolve(&mut self, host: &str) -> Result<[u8; 4], ()> {
+        if host == TLS_NAME
+            && let Some(addr) = self.resolved
+        {
+            return Ok(addr);
+        }
+        let query = self.start_dns(host)?;
+        let start = self.ms;
+        loop {
+            self.poll_iface();
+            match self.dns_result(query) {
+                DnsPoll::Wait => {}
+                DnsPoll::Addr(addr) => {
+                    if host == TLS_NAME {
+                        self.resolved = Some(addr);
+                    }
+                    return Ok(addr);
+                }
+                DnsPoll::Fail => return Err(()),
+            }
+            if self.ms.saturating_sub(start) >= LIMIT_MS {
+                self.cancel_dns(query);
+                return Err(());
+            }
+            self.advance();
+        }
+    }
+
+    fn start_dns(&mut self, host: &str) -> Result<dns::QueryHandle, ()> {
+        let handle = self.dns;
+        let iface = &mut self.iface;
+        let sockets = &mut self.sockets;
+        sockets
+            .get_mut::<dns::Socket>(handle)
+            .start_query(iface.context(), host, DnsQueryType::A)
+            .map_err(|_| ())
+    }
+
+    fn cancel_dns(&mut self, query: dns::QueryHandle) {
+        self.sockets
+            .get_mut::<dns::Socket>(self.dns)
+            .cancel_query(query);
+    }
+
+    fn dns_result(&mut self, query: dns::QueryHandle) -> DnsPoll {
+        match self
+            .sockets
+            .get_mut::<dns::Socket>(self.dns)
+            .get_query_result(query)
+        {
+            Ok(addrs) => first_ipv4(&addrs),
+            Err(GetQueryResultError::Pending) => DnsPoll::Wait,
+            Err(GetQueryResultError::Failed) => DnsPoll::Fail,
+        }
+    }
+}
+
+enum DnsPoll {
+    Wait,
+    Addr([u8; 4]),
+    Fail,
+}
+
+fn first_ipv4(addrs: &[IpAddress]) -> DnsPoll {
+    let Some(addr) = addrs.first() else {
+        return DnsPoll::Fail;
+    };
+    let IpAddress::Ipv4(v4) = *addr;
+    DnsPoll::Addr(v4.octets())
 }
 
 fn device_from(map: &Map) -> NetDevice {
@@ -314,7 +395,7 @@ fn device_from(map: &Map) -> NetDevice {
     )
 }
 
-fn socket_set() -> (SocketSet<'static>, SocketHandle, SocketHandle) {
+fn socket_set() -> (SocketSet<'static>, SocketHandle, SocketHandle, SocketHandle) {
     let storage: &'static mut [SocketStorage<'static>] =
         Box::leak(Box::new([SocketStorage::EMPTY; 4]));
     let mut sockets = SocketSet::new(storage);
@@ -327,7 +408,9 @@ fn socket_set() -> (SocketSet<'static>, SocketHandle, SocketHandle) {
         SocketBuffer::new(rx),
         SocketBuffer::new(tx),
     ));
-    (sockets, dhcp, tcp)
+    let queries: &'static mut [Option<dns::DnsQuery>] = Box::leak(Box::new([None]));
+    let dns = sockets.add(dns::Socket::new(&[IpAddress::Ipv4(DNS_SERVER)], queries));
+    (sockets, dhcp, tcp, dns)
 }
 
 impl Tcp for Stack {
@@ -426,9 +509,10 @@ fn http_exchange(
     request: &[u8],
     out: &mut [u8],
     current: &str,
+    tls_name: &str,
     jar: &mut CookieJar,
 ) -> Result<Fetched, ()> {
-    let mut session = Box::new(ClientSession::new(TLS_NAME).map_err(|_| ())?);
+    let mut session = Box::new(ClientSession::new(tls_name).map_err(|_| ())?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..STEPS {

@@ -35,6 +35,21 @@ fn img_does_not_keep_the_next_element() {
 }
 
 #[test]
+fn input_is_empty_and_the_form_keeps_its_fields() {
+    let document = Document::parse(
+        "<form action=\"/sent\"><input name=q value=\"a b\"><input type=submit><p>x</p></form>",
+    );
+    let form = element(&document, "form");
+    assert_eq!(form.action(), Some("/sent"));
+    let text = element(&document, "input");
+    assert_eq!(text.control_name(), Some("q"));
+    assert_eq!(text.control_value(), Some("a b"));
+    assert!(text.input_type().is_none());
+    assert!(text.children().next().is_none());
+    assert_eq!(text_child(&element(&document, "p")), "x");
+}
+
+#[test]
 fn fixture_title_is_lerux() {
     let document = Document::parse(include_str!(
         "../../../../../support/payload/fixtures/browser/html/fixture.html"

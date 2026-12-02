@@ -164,7 +164,12 @@ fn drain(page: &mut Page, queue: &mut TaskQueue) {
                     return;
                 };
                 page.paint(&mut bitmap);
-                publish(page.document().title_text().as_bytes(), failed);
+                let location = page.url().map(ToString::to_string).unwrap_or_default();
+                publish(
+                    page.document().title_text().as_bytes(),
+                    failed,
+                    location.as_bytes(),
+                );
                 microkit_cothread_wait_on_channel(PAINT_CH);
             }
         }
@@ -232,10 +237,11 @@ fn load_image(url: &Url) -> Option<Raster> {
     })
 }
 
-fn publish(title: &[u8], failed: bool) {
+fn publish(title: &[u8], failed: bool, location: &[u8]) {
     let page = control_page();
     page.set_title(title);
     page.set_script_error(failed);
+    page.set_location(location);
     page.bump_paint();
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;

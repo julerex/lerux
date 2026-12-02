@@ -227,6 +227,8 @@ script_timeout_secs = 180
 script = [
   { send = "https://host:8443/link.html\r", expect = "title link" },
   { send = "\t\r", expect = "title child" },
+  { send = "\u001bhttps://host:8443/form.html\r", expect = "title form" },
+  { send = "\t\r", expect = "title sent\npixel 000000ff" },
 ]
 
 [boards.qemu_virt_riscv64_browser_sddf]

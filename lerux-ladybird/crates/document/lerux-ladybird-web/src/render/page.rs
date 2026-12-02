@@ -10,7 +10,7 @@
 use alloc::{string::String, vec::Vec};
 
 use lerux_ladybird_gfx::{Bitmap, Color as BitmapColor, Rect, FRAME_BYTES};
-use lerux_ladybird_html::{Children, Document, Element, Node};
+use lerux_ladybird_html::{Children, Document, Element, Node, Parent};
 use lerux_ladybird_url::Url;
 
 use crate::{
@@ -125,25 +125,25 @@ impl Page {
         true
     }
 
-    /// Move focus to the next link, wrapping to the first.
+    /// Move focus to the next link or form control, wrapping to the first.
     pub fn focus_tab(&mut self) -> bool {
-        let links = self.links();
-        if links.is_empty() {
+        let targets = self.focusables();
+        if targets.is_empty() {
             self.focus = None;
             return false;
         }
         let next = self.focus.and_then(|current| {
-            links
+            targets
                 .iter()
-                .position(|(index, _)| *index == current)
-                .map(|pos| (pos + 1) % links.len())
+                .position(|index| *index == current)
+                .map(|pos| (pos + 1) % targets.len())
         });
         let next = next.unwrap_or(0);
-        self.focus = Some(links[next].0);
+        self.focus = Some(targets[next]);
         true
     }
 
-    /// Activate the focused link when hit testing returns that link.
+    /// Activate the focused link, or submit the form that owns the focused control.
     ///
     /// `image` loads each top-level `img` in the destination, the same way
     /// [`Self::navigate_with`] does for an address-bar load.
@@ -155,18 +155,13 @@ impl Page {
         let Some(index) = self.focus else {
             return false;
         };
-        let Some(href) = self
-            .links()
-            .into_iter()
-            .find(|(id, _)| *id == index)
-            .map(|(_, href)| href)
-        else {
-            return false;
-        };
-        if !self.hit_is_link(index) {
-            return false;
+        if let Some(href) = self.link_href(index) {
+            if !self.hit_is_link(index) {
+                return false;
+            }
+            return self.follow(&href, load, image);
         }
-        self.follow(&href, load, image)
+        self.submit_control(index, load, image)
     }
 
     /// Resolve `href` against the current URL and [`Self::navigate_with`].
@@ -219,10 +214,48 @@ impl Page {
         element_top(&styled.layout_with(&sizes), id).unwrap_or(0)
     }
 
-    fn links(&self) -> Vec<(usize, String)> {
-        let mut links = Vec::new();
-        collect_links(self.document.children(), &mut links);
-        links
+    fn focusables(&self) -> Vec<usize> {
+        let mut targets = Vec::new();
+        collect_focusable(self.document.children(), &mut targets);
+        targets
+    }
+
+    fn link_href(&self, index: usize) -> Option<String> {
+        let element = element_by_index(self.document.children(), index)?;
+        if element.name() != "a" {
+            return None;
+        }
+        element.href().map(String::from)
+    }
+
+    /// GET submission for the form that contains `index`.
+    ///
+    /// An empty action is the current document URL. Named text controls become
+    /// the query. Enter on the text control or the submit control both submit.
+    fn submit_control(
+        &mut self,
+        index: usize,
+        load: impl FnMut(&Url) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        let Some(element) = element_by_index(self.document.children(), index) else {
+            return false;
+        };
+        if !is_submittable(&element) {
+            return false;
+        }
+        let Some(form) = enclosing_form(&element) else {
+            return false;
+        };
+        let Some(base) = self.url.clone() else {
+            return false;
+        };
+        let query = form_query(&form);
+        let action = form.action().unwrap_or("");
+        let Some(next) = form_target(&base, action, &query) else {
+            return false;
+        };
+        self.navigate_with(next, load, image)
     }
 
     fn hit_is_link(&self, index: usize) -> bool {
@@ -242,18 +275,131 @@ impl Page {
     }
 }
 
-fn collect_links(nodes: Children<'_>, links: &mut Vec<(usize, String)>) {
+fn collect_focusable(nodes: Children<'_>, targets: &mut Vec<usize>) {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
-        if element.name() == "a"
-            && let Some(href) = element.href()
-        {
-            links.push((element.index(), String::from(href)));
+        if is_focusable(&element) {
+            targets.push(element.index());
         }
-        collect_links(element.children(), links);
+        collect_focusable(element.children(), targets);
     }
+}
+
+fn is_focusable(element: &Element<'_>) -> bool {
+    if element.name() == "a" && element.href().is_some() {
+        return true;
+    }
+    element.name() == "input" && input_kind(element).is_some_and(is_tab_stop)
+}
+
+fn is_submittable(element: &Element<'_>) -> bool {
+    element.name() == "input" && input_kind(element).is_some_and(is_tab_stop)
+}
+
+fn is_tab_stop(kind: &str) -> bool {
+    kind.eq_ignore_ascii_case("text") || kind.eq_ignore_ascii_case("submit")
+}
+
+fn input_kind<'a>(element: &Element<'a>) -> Option<&'a str> {
+    if element.name() != "input" {
+        return None;
+    }
+    Some(element.input_type().unwrap_or("text"))
+}
+
+fn element_by_index(nodes: Children<'_>, index: usize) -> Option<Element<'_>> {
+    for node in nodes {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        if element.index() == index {
+            return Some(element);
+        }
+        if let Some(found) = element_by_index(element.children(), index) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn enclosing_form<'a>(element: &Element<'a>) -> Option<Element<'a>> {
+    let mut current = element.parent();
+    loop {
+        match current {
+            Parent::Document => return None,
+            Parent::Element(parent) => {
+                if parent.name() == "form" {
+                    return Some(parent);
+                }
+                current = parent.parent();
+            }
+        }
+    }
+}
+
+fn form_query(form: &Element<'_>) -> String {
+    let mut query = String::new();
+    append_fields(form.children(), &mut query);
+    query
+}
+
+fn append_fields(nodes: Children<'_>, query: &mut String) {
+    for node in nodes {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        if element.name() == "input"
+            && input_kind(&element).is_some_and(|kind| kind.eq_ignore_ascii_case("text"))
+            && let Some(name) = element.control_name()
+        {
+            if !query.is_empty() {
+                query.push('&');
+            }
+            encode_component(name, query);
+            query.push('=');
+            encode_component(element.control_value().unwrap_or(""), query);
+        }
+        append_fields(element.children(), query);
+    }
+}
+
+fn encode_component(text: &str, out: &mut String) {
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
+                out.push(char::from(byte));
+            }
+            b' ' => out.push('+'),
+            _ => {
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                out.push('%');
+                out.push(char::from(HEX[usize::from(byte >> 4)]));
+                out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+            }
+        }
+    }
+}
+
+/// Resolve `action` against `base`, then replace the query with the submitted fields.
+///
+/// An action that already has a query does not keep those pairs. A fragment on
+/// the action, or on the current document when the action is empty, stays on
+/// the URL and is not part of the query.
+fn form_target(base: &Url, action: &str, query: &str) -> Option<Url> {
+    let resolved = Url::parse(action, Some(base)).ok()?;
+    if query.is_empty() {
+        return Some(resolved);
+    }
+    let mut reference = String::from(resolved.path());
+    reference.push('?');
+    reference.push_str(query);
+    if let Some(fragment) = resolved.fragment() {
+        reference.push('#');
+        reference.push_str(fragment);
+    }
+    Url::parse(&reference, Some(&resolved)).ok()
 }
 
 fn line_for(boxes: &[LayoutBox<'_, '_>], index: usize) -> Option<Rect> {

@@ -1,4 +1,4 @@
-use alloc::{borrow::ToOwned, boxed::Box, vec::Vec};
+use alloc::{borrow::ToOwned, boxed::Box, string::String, vec::Vec};
 
 use super::{
     tokenizer::{DataToken, Tokenizer},
@@ -6,23 +6,30 @@ use super::{
 };
 
 pub(super) fn build(html: &str) -> Document {
+    build_with(html, |_, _, _| {})
+}
+
+pub(super) fn build_with(
+    html: &str,
+    mut on_script: impl FnMut(&mut Document, &str, &mut dyn FnMut(&str)),
+) -> Document {
     TreeBuilder {
         tokenizer: Tokenizer::new(html),
         document: Document::empty(),
         open: Vec::new(),
         after_doctype: false,
     }
-    .finish()
+    .finish(&mut on_script)
 }
 
-struct TreeBuilder<'a> {
-    tokenizer: Tokenizer<'a>,
+struct TreeBuilder {
+    tokenizer: Tokenizer,
     document: Document,
     open: Vec<NodeId>,
     after_doctype: bool,
 }
 
-impl TreeBuilder<'_> {
+impl TreeBuilder {
     fn mode(&self) -> InsertionMode {
         if let Some(known) = self.nearest_known() {
             return known.mode;
@@ -38,7 +45,10 @@ impl TreeBuilder<'_> {
         self.open.iter().rev().find_map(|&id| self.tag(id).known())
     }
 
-    fn finish(mut self) -> Document {
+    fn finish(
+        mut self,
+        on_script: &mut impl FnMut(&mut Document, &str, &mut dyn FnMut(&str)),
+    ) -> Document {
         loop {
             match self.mode() {
                 InsertionMode::Title | InsertionMode::Script | InsertionMode::Style => {
@@ -46,11 +56,14 @@ impl TreeBuilder<'_> {
                     let raw = self.tokenizer.take_raw_text(end_tag);
                     let text = raw.text;
                     let closed = raw.closed;
-                    self.append_text(text);
+                    self.append_text(&text);
                     if !closed {
                         break;
                     }
-                    self.open.pop();
+                    let id = self.open.pop().expect("raw text element");
+                    if end_tag == "script" {
+                        self.run_classic(id, on_script);
+                    }
                 }
                 InsertionMode::Doctype => {
                     let Some(token) = self.tokenizer.next_data() else {
@@ -75,7 +88,43 @@ impl TreeBuilder<'_> {
         self.document
     }
 
-    fn consume_ordinary(&mut self, token: &DataToken<'_>) {
+    fn run_classic(
+        &mut self,
+        id: NodeId,
+        on_script: &mut impl FnMut(&mut Document, &str, &mut dyn FnMut(&str)),
+    ) {
+        let Some(source) = self.classic_source(id) else {
+            return;
+        };
+        let mut extra = String::new();
+        on_script(&mut self.document, &source, &mut |chunk| {
+            extra.push_str(chunk);
+        });
+        if !extra.is_empty() {
+            self.tokenizer.insert(&extra);
+        }
+    }
+
+    fn classic_source(&self, id: NodeId) -> Option<String> {
+        let NodeData::Element {
+            tag, src, children, ..
+        } = &self.document.nodes[id.0].data
+        else {
+            return None;
+        };
+        if tag.name() != "script" || src.is_some() {
+            return None;
+        }
+        let mut text = String::new();
+        for child in children {
+            if let NodeData::Text { data } = &self.document.nodes[child.0].data {
+                text.push_str(data);
+            }
+        }
+        Some(text)
+    }
+
+    fn consume_ordinary(&mut self, token: &DataToken) {
         match token {
             DataToken::Doctype => {}
             DataToken::StartTag { name, attributes } => {
@@ -84,16 +133,16 @@ impl TreeBuilder<'_> {
                 };
                 let id = self.append_node(NodeData::Element {
                     tag,
-                    id: attributes.id.map(Box::from),
-                    class: attributes.class.map(Box::from),
-                    href: attributes.href.map(Box::from),
-                    target: attributes.target.map(Box::from),
-                    src: attributes.src.map(Box::from),
-                    action: attributes.action.map(Box::from),
-                    method: attributes.method.map(Box::from),
-                    input_type: attributes.input_type.map(Box::from),
-                    control_name: attributes.name.map(Box::from),
-                    control_value: attributes.value.map(Box::from),
+                    id: attributes.id.as_deref().map(Box::from),
+                    class: attributes.class.as_deref().map(Box::from),
+                    href: attributes.href.as_deref().map(Box::from),
+                    target: attributes.target.as_deref().map(Box::from),
+                    src: attributes.src.as_deref().map(Box::from),
+                    action: attributes.action.as_deref().map(Box::from),
+                    method: attributes.method.as_deref().map(Box::from),
+                    input_type: attributes.input_type.as_deref().map(Box::from),
+                    control_name: attributes.name.as_deref().map(Box::from),
+                    control_value: attributes.value.as_deref().map(Box::from),
                     children: Vec::new(),
                 });
                 self.open.push(id);

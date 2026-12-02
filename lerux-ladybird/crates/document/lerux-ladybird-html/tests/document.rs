@@ -385,6 +385,33 @@ fn whitespace_under_an_unknown_element_follows_the_open_mode() {
 }
 
 #[test]
+fn a_classic_script_inserts_into_the_open_stream() {
+    let document = Document::parse_with(
+        "<p id=before></p><script>ignored</script><p id=after></p>",
+        |document, source, write| {
+            assert_eq!(source, "ignored");
+            assert!(document.element_index_by_id("before").is_some());
+            assert!(document.element_index_by_id("after").is_none());
+            write("<p id=added></p>");
+        },
+    );
+    let before = document.element_index_by_id("before").expect("before");
+    let added = document.element_index_by_id("added").expect("added");
+    let after = document.element_index_by_id("after").expect("after");
+    assert!(before < added && added < after);
+}
+
+#[test]
+fn a_script_with_src_does_not_run_during_parse() {
+    let mut ran = false;
+    let document = Document::parse_with("<script src=ext.js>hook(1);</script>", |_, _, _| {
+        ran = true;
+    });
+    assert!(!ran);
+    assert!(document.classic_scripts().is_empty());
+}
+
+#[test]
 fn parent_text_content_hides_the_old_child() {
     let mut document = Document::parse(
         "<div id=box><p id=old>gone</p><title>ghost</title></div><title>live</title>",

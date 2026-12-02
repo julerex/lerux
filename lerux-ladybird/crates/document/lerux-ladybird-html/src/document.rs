@@ -141,6 +141,16 @@ impl Document {
         parse::build(html)
     }
 
+    /// Parse `html`, running each classic script when its end tag is reached.
+    ///
+    /// The callback receives the script source and a writer. Bytes passed to
+    /// the writer are inserted into the input at that point, and parsing
+    /// continues with them. A `src` script is left for the caller. The writer
+    /// is live only until the callback returns.
+    pub fn parse_with(html: &str, run: impl FnMut(&mut Self, &str, &mut dyn FnMut(&str))) -> Self {
+        parse::build_with(html, run)
+    }
+
     /// Text of each `style` element, in tree order, joined by a newline.
     #[must_use]
     pub fn embedded_style(&self) -> String {

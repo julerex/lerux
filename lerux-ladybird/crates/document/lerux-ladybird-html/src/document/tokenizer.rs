@@ -1,37 +1,39 @@
-pub(super) struct Tokenizer<'a> {
-    input: &'a str,
+use alloc::{borrow::ToOwned, boxed::Box, string::String};
+
+pub(super) struct Tokenizer {
+    input: String,
     pos: usize,
 }
 
-pub(super) enum DataToken<'a> {
+pub(super) enum DataToken {
     Doctype,
     StartTag {
-        name: &'a str,
-        attributes: Attributes<'a>,
+        name: String,
+        attributes: Box<Attributes>,
     },
     EndTag {
-        name: &'a str,
+        name: String,
     },
-    Characters(&'a str),
+    Characters(String),
 }
 
 /// The attributes a selector reads. The first occurrence of each name wins.
 #[derive(Default)]
-pub(super) struct Attributes<'a> {
-    pub(super) id: Option<&'a str>,
-    pub(super) class: Option<&'a str>,
-    pub(super) href: Option<&'a str>,
-    pub(super) target: Option<&'a str>,
-    pub(super) src: Option<&'a str>,
-    pub(super) action: Option<&'a str>,
-    pub(super) method: Option<&'a str>,
-    pub(super) input_type: Option<&'a str>,
-    pub(super) name: Option<&'a str>,
-    pub(super) value: Option<&'a str>,
+pub(super) struct Attributes {
+    pub(super) id: Option<String>,
+    pub(super) class: Option<String>,
+    pub(super) href: Option<String>,
+    pub(super) target: Option<String>,
+    pub(super) src: Option<String>,
+    pub(super) action: Option<String>,
+    pub(super) method: Option<String>,
+    pub(super) input_type: Option<String>,
+    pub(super) name: Option<String>,
+    pub(super) value: Option<String>,
 }
 
-impl<'a> Attributes<'a> {
-    fn keep(&mut self, name: &str, value: &'a str) {
+impl Attributes {
+    fn keep(&mut self, name: &str, value: &str) {
         let slot = if name.eq_ignore_ascii_case("id") {
             &mut self.id
         } else if name.eq_ignore_ascii_case("class") {
@@ -55,21 +57,29 @@ impl<'a> Attributes<'a> {
         } else {
             return;
         };
-        slot.get_or_insert(value);
+        slot.get_or_insert_with(|| value.to_owned());
     }
 }
 
-pub(super) struct RawSpan<'a> {
-    pub(super) text: &'a str,
+pub(super) struct RawSpan {
+    pub(super) text: String,
     pub(super) closed: bool,
 }
 
-impl<'a> Tokenizer<'a> {
-    pub(super) fn new(input: &'a str) -> Self {
-        Self { input, pos: 0 }
+impl Tokenizer {
+    pub(super) fn new(input: &str) -> Self {
+        Self {
+            input: input.to_owned(),
+            pos: 0,
+        }
     }
 
-    pub(super) fn next_data(&mut self) -> Option<DataToken<'a>> {
+    /// Insert `text` at the current position. Parsing continues with those bytes.
+    pub(super) fn insert(&mut self, text: &str) {
+        self.input.insert_str(self.pos, text);
+    }
+
+    pub(super) fn next_data(&mut self) -> Option<DataToken> {
         loop {
             if self.pos >= self.input.len() {
                 return None;
@@ -93,20 +103,20 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    pub(super) fn take_raw_text(&mut self, end_tag: &'static str) -> RawSpan<'a> {
+    pub(super) fn take_raw_text(&mut self, end_tag: &'static str) -> RawSpan {
         let start = self.pos;
         let bytes = self.input.as_bytes();
         let mut index = start;
         while index < bytes.len() {
             if self.matches_end_tag(index, end_tag) {
-                let text = &self.input[start..index];
+                let text = self.input[start..index].to_owned();
                 self.pos = index + 2 + end_tag.len();
                 self.skip_through(b'>');
                 return RawSpan { text, closed: true };
             }
             index += 1;
         }
-        let text = &self.input[start..];
+        let text = self.input[start..].to_owned();
         self.pos = self.input.len();
         RawSpan {
             text,
@@ -138,7 +148,7 @@ impl<'a> Tokenizer<'a> {
         end < bytes.len() && ends_name(bytes[end])
     }
 
-    fn take_tag(&mut self) -> DataToken<'a> {
+    fn take_tag(&mut self) -> DataToken {
         let end_tag = self.input.as_bytes().get(self.pos + 1) == Some(&b'/');
         self.pos += usize::from(end_tag) + 1;
         let name = self.take_while(|byte| !ends_name(byte));
@@ -146,11 +156,14 @@ impl<'a> Tokenizer<'a> {
         if end_tag {
             DataToken::EndTag { name }
         } else {
-            DataToken::StartTag { name, attributes }
+            DataToken::StartTag {
+                name,
+                attributes: Box::new(attributes),
+            }
         }
     }
 
-    fn take_attributes(&mut self) -> Attributes<'a> {
+    fn take_attributes(&mut self) -> Attributes {
         let mut attributes = Attributes::default();
         loop {
             self.take_while(|byte| byte.is_ascii_whitespace() || byte == b'/');
@@ -164,17 +177,17 @@ impl<'a> Tokenizer<'a> {
             }
             let name = self.take_while(|byte| !ends_name(byte) && byte != b'=');
             self.take_while(|byte| byte.is_ascii_whitespace());
-            let mut value = "";
+            let mut value = String::new();
             if self.input.as_bytes().get(self.pos) == Some(&b'=') {
                 self.pos += 1;
                 self.take_while(|byte| byte.is_ascii_whitespace());
                 value = self.take_value();
             }
-            attributes.keep(name, value);
+            attributes.keep(&name, &value);
         }
     }
 
-    fn take_value(&mut self) -> &'a str {
+    fn take_value(&mut self) -> String {
         let Some(&quote @ (b'"' | b'\'')) = self.input.as_bytes().get(self.pos) else {
             return self.take_while(|byte| !byte.is_ascii_whitespace() && byte != b'>');
         };
@@ -184,18 +197,18 @@ impl<'a> Tokenizer<'a> {
         value
     }
 
-    fn take_while(&mut self, keep: impl Fn(u8) -> bool) -> &'a str {
+    fn take_while(&mut self, keep: impl Fn(u8) -> bool) -> String {
         let rest = &self.input[self.pos..];
         let end = rest
             .bytes()
             .position(|item| !keep(item))
             .unwrap_or(rest.len());
-        let text = &rest[..end];
+        let text = rest[..end].to_owned();
         self.pos += end;
         text
     }
 
-    fn take_until(&mut self, byte: u8) -> &'a str {
+    fn take_until(&mut self, byte: u8) -> String {
         self.take_while(|item| item != byte)
     }
 

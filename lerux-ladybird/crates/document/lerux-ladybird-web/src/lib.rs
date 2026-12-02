@@ -24,7 +24,9 @@ pub use css::{
 pub use layout::{AnonymousBox, BlockBox, LayoutBox, LayoutTree, LineBox};
 pub use page::{Fetch, Page, Raster, Session};
 pub use painting::{Hit, Paintable, PaintableBox, PaintableText, PaintableTree, StackingContext};
-pub use script::{run_dom, run_dom_with, run_dom_worker, Hook, MessageSlot, Task, TaskQueue};
+pub use script::{
+    run_dom, run_dom_stream, run_dom_with, run_dom_worker, Hook, MessageSlot, Task, TaskQueue,
+};
 pub use style::{
     Color, ComputedStyle, Display, Edges, StyledDocument, StyledElement, StyledNode, Width,
 };

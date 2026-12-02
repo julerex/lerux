@@ -1,8 +1,9 @@
 //! Classic script: one `<script>`, run after the tree is built, no pixels.
 
+use lerux_ladybird_gfx::{Bitmap, FRAME_BYTES};
 use lerux_ladybird_html::{Document, Node};
 use lerux_ladybird_js::{run_with, Value};
-use lerux_ladybird_web::{Hook, Task, TaskQueue};
+use lerux_ladybird_web::{Hook, MessageSlot, StyleSheet, StyledDocument, Task, TaskQueue};
 
 #[test]
 fn script_runs_after_the_tree_and_stores_the_hook() {
@@ -184,6 +185,64 @@ fn a_second_worker_fails_and_the_page_stays() {
     let mut slot = EchoSlot { open: false };
     assert!(run_worker_script(&mut page, &mut slot));
     assert_eq!(page.document().title_text(), "kept");
+}
+
+struct DropWrite;
+
+impl MessageSlot for DropWrite {
+    fn open(&mut self) -> bool {
+        false
+    }
+
+    fn exchange(&mut self, _bytes: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+fn run_open(document: &mut Document, source: &str, write: &mut dyn FnMut(&str)) {
+    let mut load = |_path: &str| None;
+    let mut slot = DropWrite;
+    let _ = lerux_ladybird_web::run_dom_stream(document, source, &mut load, &mut slot, write);
+}
+
+#[test]
+fn a_script_write_is_in_the_tree_before_paint() {
+    let html = "<p id=before>a</p><script>document.write(\"<p id=added>hi</p>\")</script><p id=after>b</p>";
+    let document = Document::parse_with(html, |document, source, write| {
+        assert!(document.element_index_by_id("before").is_some());
+        assert!(document.element_index_by_id("after").is_none());
+        run_open(document, source, write);
+    });
+    let before = document.element_index_by_id("before").expect("before");
+    let added = document.element_index_by_id("added").expect("added");
+    let after = document.element_index_by_id("after").expect("after");
+    assert!(before < added && added < after);
+    assert_eq!(document.text_content(added).as_deref(), Some("hi"));
+    let sheet = StyleSheet::parse("").expect("sheet");
+    let styled = StyledDocument::new(&document, &sheet);
+    let mut frame = vec![0u8; FRAME_BYTES];
+    let mut bitmap = Bitmap::frame(&mut frame).expect("frame");
+    styled.layout().paintables().paint(&mut bitmap);
+}
+
+#[test]
+fn document_writeln_keeps_the_newline() {
+    let html = "<body id=b><script>document.writeln(\"ab\")</script></body>";
+    let document = Document::parse_with(html, |document, source, write| {
+        run_open(document, source, write);
+    });
+    let body = document.element_index_by_id("b").expect("body");
+    assert_eq!(document.text_content(body).as_deref(), Some("ab\n"));
+}
+
+#[test]
+fn document_write_after_parse_leaves_the_tree() {
+    let mut document = Document::parse("<title>old</title><p id=stay>x</p>");
+    let source = "document.write(\"<p id=added>hi</p>\"); document.title = \"kept\";";
+    assert!(lerux_ladybird_web::run_dom(&mut document, source).is_ok());
+    assert_eq!(document.title_text(), "kept");
+    assert!(document.element_index_by_id("added").is_none());
+    assert!(document.element_index_by_id("stay").is_some());
 }
 
 #[test]

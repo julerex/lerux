@@ -11,7 +11,8 @@
 //! echo, the redirect and the fixture it names, the WebAssembly page, its
 //! module, the worker, the tab page, the document that page opens, the press
 //! page, the document that press loads, the tall page, the flex page, and the
-//! grid page, then the JPEG page and its image.
+//! grid page, then the JPEG page and its image, then the promise page, then
+//! the rejection page.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -286,6 +287,8 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         || path == b"/flex.html"
         || path == b"/grid.html"
         || path == b"/jpeg.html"
+        || path == b"/promise.html"
+        || path == b"/reject.html"
     {
         return length_prefixed(b"text/html; charset=utf-8", file_body);
     }
@@ -380,6 +383,8 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/flex.html" => "support/payload/fixtures/browser/tabs/flex.html",
         b"/grid.html" => "support/payload/fixtures/browser/tabs/grid.html",
         b"/jpeg.html" => "support/payload/fixtures/browser/sample/jpeg/jpeg.html",
+        b"/promise.html" => "support/payload/fixtures/browser/sample/jpeg/promise.html",
+        b"/reject.html" => "support/payload/fixtures/browser/sample/jpeg/reject.html",
         b"/dot.jpg" => "support/payload/fixtures/browser/sample/jpeg/dot.jpg",
         b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
         b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
@@ -570,6 +575,8 @@ mod tests {
             b"/flex.html",
             b"/grid.html",
             b"/jpeg.html",
+            b"/promise.html",
+            b"/reject.html",
             b"/dot.jpg",
             b"/grid.png",
             b"/smoke.lrw",

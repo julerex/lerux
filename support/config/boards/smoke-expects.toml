@@ -246,6 +246,8 @@ script = [
   { send = "\u001bhttps://host:8443/flex.html\r", expect = "pixel 0000ffff" },
   { send = "\u001bhttps://host:8443/grid.html\r", expect = "pixel 00ff00ff" },
   { send = "\u001bhttps://host:8443/jpeg.html\r", expect = "pixel 808080ff" },
+  { send = "\u001bhttps://host:8443/promise.html\r", expect = "title promised" },
+  { send = "\u001bhttps://host:8443/reject.html\r", expect = "script err\ntitle kept" },
 ]
 
 [boards.qemu_virt_riscv64_browser_sddf]

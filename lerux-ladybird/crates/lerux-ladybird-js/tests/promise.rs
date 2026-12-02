@@ -2,6 +2,8 @@
 //!
 //! This test crate links `lerux-ladybird-js` only.
 
+use std::fmt::Write;
+
 use lerux_ladybird_js::{Error, Host, Value};
 
 struct Store {
@@ -40,6 +42,22 @@ Promise.resolve(7).then(store);
 fn a_rejection_without_a_handler_is_an_error() {
     let error = run("Promise.reject(1);").expect_err("rejection");
     assert!(error.is_runtime());
+}
+
+#[test]
+fn a_collection_between_dequeue_and_the_callback_keeps_the_job() {
+    let mut source = String::from("let bonus = 2;\nfunction store(n) { hook(n + bonus); }\n");
+    // Eleven extra functions fill the collector's sixteen-allocation budget
+    // after this script queues the job, so the next collection is the one
+    // between dequeue and the callback.
+    for index in 0..11 {
+        let _ = writeln!(source, "function pad{index}() {{ return {index}; }}");
+    }
+    source.push_str("Promise.resolve(5).then(store);\n");
+    let Value::Number(number) = run(&source).expect("callback").expect("hook") else {
+        panic!("number");
+    };
+    assert_eq!(number.to_bits(), 7.0_f64.to_bits());
 }
 
 #[test]

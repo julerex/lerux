@@ -24,26 +24,27 @@ pub(crate) fn execute(
 ) -> Result<Value, Error> {
     let mut vm = Vm::load(chunks, host_names)?;
     vm.start()?;
-    let mut result = None;
     loop {
         match vm.step(host)? {
             Control::Continue => {}
             Control::Done(data) => {
-                if result.is_none() {
-                    result = Some(data);
+                if vm.saved.is_none() {
+                    vm.saved = Some(data);
                 }
+                vm.running = None;
                 if vm.start_job()? {
                     continue;
                 }
                 if vm.unhandled_rejection() {
                     return Err(Error::runtime());
                 }
-                return vm.export(result.unwrap_or(Data::Undefined));
+                return vm.export(vm.saved.unwrap_or(Data::Undefined));
             }
         }
     }
 }
 
+#[derive(Clone, Copy)]
 struct Job {
     function: u32,
     argument: Data,
@@ -86,6 +87,13 @@ struct Vm {
     frames: Vec<Frame>,
     steps: u32,
     jobs: VecDeque<Job>,
+    /// The job dequeued for the callback that has not been entered yet, or is running.
+    ///
+    /// Collection can run after the job leaves the queue and before its frame
+    /// exists. The queue roots do not cover that gap.
+    running: Option<Job>,
+    /// The script value kept while later jobs allocate.
+    saved: Option<Data>,
     unhandled: Vec<u32>,
 }
 
@@ -104,6 +112,8 @@ impl Vm {
             frames: Vec::new(),
             steps: 0,
             jobs: VecDeque::new(),
+            running: None,
+            saved: None,
             unhandled: Vec::new(),
         })
     }
@@ -330,6 +340,13 @@ impl Vm {
             values.push(Data::Object(job.function));
             values.push(job.argument);
         }
+        if let Some(job) = self.running {
+            values.push(Data::Object(job.function));
+            values.push(job.argument);
+        }
+        if let Some(saved) = self.saved {
+            values.push(saved);
+        }
         for id in &self.unhandled {
             values.push(Data::Promise(*id));
         }
@@ -496,6 +513,7 @@ impl Vm {
         let Some(job) = self.jobs.pop_front() else {
             return Ok(false);
         };
+        self.running = Some(job);
         let (chunk, parent) = self.function_of(Data::Object(job.function))?;
         let (arity, locals) = self.signature(chunk)?;
         self.maybe_gc();

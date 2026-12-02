@@ -18,6 +18,7 @@ enum InsertionMode {
     Body,
     Paragraph,
     Script,
+    Style,
 }
 
 const KNOWN: &[Known] = &[
@@ -44,6 +45,10 @@ const KNOWN: &[Known] = &[
     Known {
         name: "script",
         mode: InsertionMode::Script,
+    },
+    Known {
+        name: "style",
+        mode: InsertionMode::Style,
     },
 ];
 
@@ -134,6 +139,14 @@ impl Document {
     #[must_use]
     pub fn parse(html: &str) -> Self {
         parse::build(html)
+    }
+
+    /// Text of each `style` element, in tree order, joined by a newline.
+    #[must_use]
+    pub fn embedded_style(&self) -> String {
+        let mut styles = Vec::new();
+        collect_styles(self.children(), &mut styles);
+        styles.join("\n")
     }
 
     /// Source text of each `<script>` that has no `src`, in tree order.
@@ -600,6 +613,19 @@ impl<'a> Iterator for Children<'a> {
         let id = *self.ids.get(self.index)?;
         self.index += 1;
         Some(self.document.node(id))
+    }
+}
+
+fn collect_styles(nodes: Children<'_>, styles: &mut Vec<String>) {
+    for node in nodes {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        if element.name() == "style" {
+            styles.push(script_text(&element));
+            continue;
+        }
+        collect_styles(element.children(), styles);
     }
 }
 

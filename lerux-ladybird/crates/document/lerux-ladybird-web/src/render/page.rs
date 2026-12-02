@@ -228,9 +228,7 @@ impl Page {
 
     /// Paint the top-level document, then the child inside the iframe box.
     pub fn paint(&self, bitmap: &mut Bitmap<'_>) {
-        let Ok(sheet) = StyleSheet::parse("") else {
-            return;
-        };
+        let sheet = author_sheet(&self.document);
         let styled = StyledDocument::new(&self.document, &sheet);
         let sizes = image_sizes(&self.images);
         let layout = styled.layout_with(&sizes);
@@ -239,7 +237,7 @@ impl Page {
         blit_images(layout.children(), &self.images, bitmap, self.scroll);
         bitmap.set_opaque();
         if let (Some(child), Some(rect)) = (&self.child, iframe) {
-            paint_child(child, &sheet, bitmap, shifted(rect, self.scroll));
+            paint_child(child, bitmap, shifted(rect, self.scroll));
         }
     }
 
@@ -250,9 +248,7 @@ impl Page {
         if id.is_empty() {
             return 0;
         }
-        let Ok(sheet) = StyleSheet::parse("") else {
-            return 0;
-        };
+        let sheet = author_sheet(&self.document);
         let styled = StyledDocument::new(&self.document, &sheet);
         let sizes = image_sizes(&self.images);
         element_top(&styled.layout_with(&sizes), id).unwrap_or(0)
@@ -321,9 +317,7 @@ impl Page {
     /// Front-most element under `(x, y)` in the 320 by 64 page.
     #[must_use]
     pub fn element_at(&self, x: i32, y: i32) -> Option<usize> {
-        let Ok(sheet) = StyleSheet::parse("") else {
-            return None;
-        };
+        let sheet = author_sheet(&self.document);
         let styled = StyledDocument::new(&self.document, &sheet);
         let sizes = image_sizes(&self.images);
         match styled
@@ -338,9 +332,7 @@ impl Page {
     }
 
     fn hit_is_link(&self, index: usize) -> bool {
-        let Ok(sheet) = StyleSheet::parse("") else {
-            return false;
-        };
+        let sheet = author_sheet(&self.document);
         let styled = StyledDocument::new(&self.document, &sheet);
         let layout = styled.layout();
         let Some(rect) = line_for(layout.children(), index) else {
@@ -787,6 +779,13 @@ fn blit_images(
     }
 }
 
+fn author_sheet(document: &Document) -> StyleSheet {
+    if let Ok(sheet) = StyleSheet::parse(&document.embedded_style()) {
+        return sheet;
+    }
+    StyleSheet::parse("").expect("empty sheet")
+}
+
 fn shifted(rect: Rect, scroll: i32) -> Rect {
     Rect::new(rect.x, rect.y.wrapping_sub(scroll), rect.width, rect.height)
 }
@@ -902,12 +901,13 @@ fn element_top(layout: &LayoutTree<'_, '_>, id: &str) -> Option<i32> {
     walk(layout.children(), id)
 }
 
-fn paint_child(document: &Document, sheet: &StyleSheet, bitmap: &mut Bitmap<'_>, iframe: Rect) {
+fn paint_child(document: &Document, bitmap: &mut Bitmap<'_>, iframe: Rect) {
     let mut bytes = alloc::vec![0u8; FRAME_BYTES];
     let Some(mut child) = Bitmap::frame(&mut bytes) else {
         return;
     };
-    let styled = StyledDocument::new(document, sheet);
+    let sheet = author_sheet(document);
+    let styled = StyledDocument::new(document, &sheet);
     styled.layout().paintables().paint(&mut child);
     bitmap.blit_rect(iframe, &child, Rect::new(0, 0, iframe.width, iframe.height));
 }

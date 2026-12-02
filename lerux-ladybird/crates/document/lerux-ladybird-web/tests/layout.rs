@@ -1,5 +1,5 @@
 use lerux_ladybird_html::Document;
-use lerux_ladybird_web::{LayoutBox, StyleSheet, StyledDocument};
+use lerux_ladybird_web::{Hit, LayoutBox, LayoutTree, StyleSheet, StyledDocument};
 
 const FIXTURE: &str =
     include_str!("../../../../../support/payload/fixtures/browser/html/fixture.html");
@@ -81,6 +81,69 @@ fn sibling_vertical_margins_collapse_to_the_larger() {
     assert_eq!(first.rect().height, 8);
     assert_eq!(second.rect().height, 8);
     assert_eq!(second.rect().y - (first.rect().y + first.rect().height), 30);
+}
+
+#[test]
+fn flex_row_places_two_items_in_source_order() {
+    let html = "<div class=row><div class=a>a</div><div class=b>b</div></div>";
+    let author = ".row { display: flex } .a { display: block } .b { display: block }";
+    let document = Document::parse(html);
+    let sheet = StyleSheet::parse(author).expect("author sheet");
+    let styled = StyledDocument::new(&document, &sheet);
+    let tree = styled.layout();
+    let [LayoutBox::Block(row)] = tree.children() else {
+        panic!("row, got {:?}", tree.children());
+    };
+    let [LayoutBox::Block(first), LayoutBox::Block(second)] = row.children() else {
+        panic!("two items, got {:?}", row.children());
+    };
+    assert_eq!(first.rect().y, second.rect().y);
+    assert!(first.rect().x < second.rect().x);
+    assert_eq!(second.rect().x, first.rect().x + first.rect().width);
+    assert_eq!(line_text(first.children()), "a");
+    assert_eq!(line_text(second.children()), "b");
+}
+
+#[test]
+fn flex_container_uses_auto_and_author_width() {
+    assert_flex_width(
+        ".row { display: flex } .a { display: block } .b { display: block }",
+        320,
+        true,
+    );
+    assert_flex_width(
+        ".row { display: flex; width: 40px } .a { display: block } .b { display: block }",
+        40,
+        false,
+    );
+}
+
+fn assert_flex_width(author: &str, width: i32, far_hits_row: bool) {
+    let html = "<div class=row><div class=a>a</div><div class=b>b</div></div>";
+    let document = Document::parse(html);
+    let sheet = StyleSheet::parse(author).expect("author sheet");
+    let styled = StyledDocument::new(&document, &sheet);
+    let tree = styled.layout();
+    let measured = {
+        let [LayoutBox::Block(row)] = tree.children() else {
+            panic!("row, got {:?}", tree.children());
+        };
+        row.rect().width
+    };
+    assert_eq!(measured, width);
+    let far = hit_name(&tree, 200, 0);
+    if far_hits_row {
+        assert_eq!(far.as_deref(), Some("div"));
+    } else {
+        assert_ne!(far.as_deref(), Some("div"));
+    }
+}
+
+fn hit_name(tree: &LayoutTree<'_, '_>, x: i32, y: i32) -> Option<String> {
+    match tree.paintables().hit_test(x, y) {
+        Some(Hit::Box(block)) => block.element().map(|element| element.name().to_string()),
+        Some(Hit::Text(_)) | None => None,
+    }
 }
 
 #[test]

@@ -17,6 +17,19 @@ pub const REQUEST_STATE_ERR: u32 = 3;
 /// URL bytes stored on the page. A longer URL is refused.
 pub const URL_CAP: usize = 128;
 
+/// A GET. The request body is empty.
+pub const METHOD_GET: u32 = 0;
+
+/// A POST. The request body is [`RequestPage::request_body`].
+pub const METHOD_POST: u32 = 1;
+
+/// POST body stored on this page.
+///
+/// The response body stays in the separate region of [`BODY_CAP`] bytes. A
+/// request body longer than this cap does not fit, so the page records the
+/// error state and the caller does not send.
+pub const REQUEST_BODY_CAP: usize = 512;
+
 /// Body region. A longer body is an error and `body_len` stays 0.
 pub const BODY_CAP: usize = 64 * 1024;
 
@@ -55,20 +68,23 @@ const _: () = assert!(align_of::<RequestPage>() <= 8);
 
 /// Request region. Fill with [`request_page_zeroed`], then assign fields.
 ///
-/// `state` is stored by the caller after a release fence, so the URL or the
-/// body length is visible before the state.
+/// `state` is stored by the caller after a release fence, so the URL, the
+/// request body, or the response length is visible before the state.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RequestPage {
     pub state: u32,
     pub url_len: u32,
     pub body_len: u32,
+    pub method: u32,
+    pub req_len: u32,
     pub url: [u8; URL_CAP],
+    pub req: [u8; REQUEST_BODY_CAP],
 }
 
-const _: () = assert!(
-    size_of::<RequestPage>() == size_of::<u32>() + size_of::<u32>() + size_of::<u32>() + URL_CAP
-);
+const _: () =
+    assert!(size_of::<RequestPage>() == size_of::<u32>() * 5 + URL_CAP + REQUEST_BODY_CAP);
+const _: () = assert!(REQUEST_BODY_CAP < REQUEST_REGION_SIZE);
 
 /// A zeroed request page. Padding stays zero.
 #[must_use]
@@ -79,12 +95,46 @@ pub const fn request_page_zeroed() -> RequestPage {
 }
 
 impl RequestPage {
-    /// Copy `url` into the page and clear `body_len`.
+    /// Copy `url` into the page, select GET, and clear both body lengths.
     ///
     /// An empty URL or a URL longer than [`URL_CAP`] is refused and the page
     /// is left unchanged. This does not store [`REQUEST_STATE_ASK`].
     #[must_use]
     pub fn set_url(&mut self, url: &[u8]) -> bool {
+        if !self.store_url(url) {
+            return false;
+        }
+        self.method = METHOD_GET;
+        self.clear_request_body();
+        true
+    }
+
+    /// Copy a POST `url` and `body`.
+    ///
+    /// A body longer than [`REQUEST_BODY_CAP`] stores [`REQUEST_STATE_ERR`],
+    /// leaves the method as GET, and returns false so the caller does not
+    /// send. An empty or oversized URL is refused and the page is left
+    /// unchanged. This does not store [`REQUEST_STATE_ASK`].
+    #[must_use]
+    pub fn set_post(&mut self, url: &[u8], body: &[u8]) -> bool {
+        if body.len() > REQUEST_BODY_CAP {
+            self.method = METHOD_GET;
+            self.clear_request_body();
+            self.body_len = 0;
+            self.state = REQUEST_STATE_ERR;
+            return false;
+        }
+        if !self.store_url(url) {
+            return false;
+        }
+        self.req[..body.len()].copy_from_slice(body);
+        self.req[body.len()..].fill(0);
+        self.req_len = u32::try_from(body.len()).unwrap_or(0);
+        self.method = METHOD_POST;
+        true
+    }
+
+    fn store_url(&mut self, url: &[u8]) -> bool {
         if url.is_empty() || url.len() > URL_CAP {
             return false;
         }
@@ -94,6 +144,20 @@ impl RequestPage {
         self.url_len = u32::try_from(n).unwrap_or(0);
         self.body_len = 0;
         true
+    }
+
+    fn clear_request_body(&mut self) {
+        self.req_len = 0;
+        self.req.fill(0);
+    }
+
+    /// The POST body `req_len` names, clamped to the buffer.
+    #[must_use]
+    pub fn request_body(&self) -> &[u8] {
+        let len = usize::try_from(self.req_len)
+            .unwrap_or(0)
+            .min(REQUEST_BODY_CAP);
+        &self.req[..len]
     }
 
     /// The URL bytes `url_len` names, clamped to the buffer.

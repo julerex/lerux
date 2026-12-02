@@ -230,6 +230,7 @@ fn get_form_builds_the_query_and_loads_the_response() {
         |next| {
             assert_eq!(next.path(), "/sent");
             assert_eq!(next.query(), Some("q=lerux"));
+            assert!(next.body.is_none());
             Some("<title>sent</title><p>x</p>".into())
         },
         |_| None,
@@ -316,5 +317,60 @@ fn form_action_with_a_fragment_keeps_the_fragment() {
     assert_eq!(
         page.url().expect("url").to_string(),
         "https://host:8443/sent?q=lerux#mark"
+    );
+}
+
+#[test]
+fn post_form_builds_the_body_and_leaves_the_query_empty() {
+    let mut page = Page::new();
+    let loaded = page.navigate(url("https://host:8443/post.html"), |next| {
+        assert!(next.body.is_none());
+        assert_eq!(next.path(), "/post.html");
+        Some(
+            "<title>post</title><form method=post action=\"/posted\"><input name=q value=\"a b\"><input type=submit></form>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    assert!(page.focus_tab());
+    assert!(page.activate(
+        |next| {
+            assert_eq!(next.path(), "/posted");
+            assert!(next.query().is_none());
+            assert_eq!(next.body, Some("q=a+b"));
+            Some("<title>posted</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(page.document().title_text(), "posted");
+    assert_eq!(
+        page.url().expect("url").to_string(),
+        "https://host:8443/posted"
+    );
+}
+
+#[test]
+fn post_form_with_an_empty_action_uses_the_current_url() {
+    let mut page = Page::new();
+    let loaded = page.navigate(url("https://host:8443/post.html"), |_| {
+        Some(
+            "<title>post</title><form method=\"POST\"><input name=q value=x><input type=submit></form>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    assert!(page.focus_tab());
+    assert!(page.activate(
+        |next| {
+            assert_eq!(next.path(), "/post.html");
+            assert!(next.query().is_none());
+            assert_eq!(next.body, Some("q=x"));
+            Some("<title>posted</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(
+        page.url().expect("url").to_string(),
+        "https://host:8443/post.html"
     );
 }

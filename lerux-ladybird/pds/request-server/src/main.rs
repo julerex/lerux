@@ -1,7 +1,9 @@
 //! Request server for `qemu_virt_aarch64_ladybird`.
 //!
 //! `web_content` writes one URL into the shared request page and waits.
-//! This domain performs one GET and writes the body into the shared region.
+//! This domain performs one GET or one POST and writes the response body into
+//! the shared region. A POST body that does not fit the request page is an
+//! error and is not sent.
 //! It owns the network client queues. It does not own serial or graphics.
 
 #![no_std]
@@ -25,14 +27,19 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_http::{
-    Load, RequestPage, BODY_CAP, BODY_VADDR, REQUEST_NET_RX_CHANNEL, REQUEST_NET_TX_CHANNEL,
-    REQUEST_SERVER_CHANNEL, REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK, REQUEST_VADDR,
+    Load, RequestPage, BODY_CAP, BODY_VADDR, METHOD_POST, REQUEST_NET_RX_CHANNEL,
+    REQUEST_NET_TX_CHANNEL, REQUEST_SERVER_CHANNEL, REQUEST_STATE_ASK, REQUEST_STATE_ERR,
+    REQUEST_STATE_OK, REQUEST_VADDR,
 };
 use lerux_sddf::{net_client_config_t, net_config_check_magic, net_image, SDDF_NET_MAGIC};
 
 const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
-const STACK_SIZE: usize = 0x4000;
+// 0x4000 reaches the cothread control block once a request buffer stays live
+// across the handshake. The POST bytes are on the heap; the extra stack is
+// the room those frames need.
+const STACK_SIZE: usize = 0x8000;
 const REQUEST_CH: usize = REQUEST_SERVER_CHANNEL as usize;
+const REQUEST_BUF_LEN: usize = 1024;
 
 #[repr(C, align(16))]
 struct Stack([u8; STACK_SIZE]);
@@ -96,20 +103,37 @@ fn serve() -> bool {
         return false;
     }
     let url = page.url().to_vec();
+    let method = page.method;
+    let request_body = page.request_body().to_vec();
     let Ok(text) = core::str::from_utf8(&url) else {
         return false;
     };
     let Ok(load) = Load::parse(text) else {
         return false;
     };
-    let mut request = [0u8; 192];
-    let Ok(len) = load.write_get(&mut request) else {
+    let mut request = request_buffer();
+    let written = if method == METHOD_POST {
+        load.write_post(&request_body, &mut request)
+    } else {
+        load.write_get(&mut request)
+    };
+    let Ok(len) = written else {
         return false;
     };
     match net::fetch(&request[..len], load.port(), body_region()) {
         Ok(body) => page.accept_body(body),
         Err(()) => false,
     }
+}
+
+#[expect(
+    clippy::slow_vector_initialization,
+    reason = "vec![0; N] would place the 1024-byte buffer on the worker stack"
+)]
+fn request_buffer() -> alloc::vec::Vec<u8> {
+    let mut request = alloc::vec::Vec::with_capacity(REQUEST_BUF_LEN);
+    request.resize(REQUEST_BUF_LEN, 0);
+    request
 }
 
 fn finish(ok: bool) {

@@ -7,6 +7,8 @@
 //! parent's content box. A `src` that does not parse, or a child fetch that
 //! returns no body, leaves that child unloaded. A nested frame is left unloaded.
 
+use core::ops::Deref;
+
 use alloc::{string::String, vec::Vec};
 
 use lerux_ladybird_gfx::{Bitmap, Color as BitmapColor, Rect, FRAME_BYTES};
@@ -17,6 +19,26 @@ use crate::{
     layout::{LayoutBox, LayoutTree},
     StyleSheet, StyledDocument,
 };
+
+/// One document fetch.
+///
+/// `body` is the `application/x-www-form-urlencoded` entity of a POST. [`None`]
+/// is a GET, including a child frame and an image. Method calls on [`Url`]
+/// resolve through [`Deref`].
+#[derive(Clone, Copy)]
+pub struct Fetch<'a> {
+    pub url: &'a Url,
+    /// POST entity. [`None`] leaves the request a GET.
+    pub body: Option<&'a str>,
+}
+
+impl Deref for Fetch<'_> {
+    type Target = Url;
+
+    fn deref(&self) -> &Self::Target {
+        self.url
+    }
+}
 
 /// Packed B, G, R, A pixels for one replaced `img`.
 pub struct Raster {
@@ -83,7 +105,7 @@ impl Page {
     /// absent and still commits the parent. `load` returns the response body.
     /// Images stay unloaded. [`Self::navigate_with`] supplies them.
     #[must_use]
-    pub fn navigate(&mut self, url: Url, load: impl FnMut(&Url) -> Option<String>) -> bool {
+    pub fn navigate(&mut self, url: Url, load: impl FnMut(Fetch<'_>) -> Option<String>) -> bool {
         self.navigate_with(url, load, |_| None)
     }
 
@@ -95,23 +117,43 @@ impl Page {
     pub fn navigate_with(
         &mut self,
         url: Url,
-        mut load: impl FnMut(&Url) -> Option<String>,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        self.navigate_request(url, None, load, image)
+    }
+
+    /// [`Self::navigate_with`] for a POST whose entity is `body`.
+    ///
+    /// The URL query is the resolved action. The fields stay in `body`, so a
+    /// fragment-only match still fetches when a body is present.
+    fn navigate_request(
+        &mut self,
+        url: Url,
+        body: Option<&str>,
+        mut load: impl FnMut(Fetch<'_>) -> Option<String>,
         mut image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
-        if self
-            .url
-            .as_ref()
-            .is_some_and(|current| same_document(current, &url))
+        if body.is_none()
+            && self
+                .url
+                .as_ref()
+                .is_some_and(|current| same_document(current, &url))
         {
             self.url = Some(url);
             self.scroll = self.fragment_scroll();
             return true;
         }
-        let Some(html) = load(&url) else {
+        let Some(html) = load(Fetch { url: &url, body }) else {
             return false;
         };
         let document = Document::parse(&html);
-        let child = load_child(&url, &document, &mut load);
+        let child = load_child(&url, &document, &mut |child_url| {
+            load(Fetch {
+                url: child_url,
+                body: None,
+            })
+        });
         let images = load_images(&url, &document, &mut image);
         self.url = Some(url);
         self.document = document;
@@ -149,7 +191,7 @@ impl Page {
     /// [`Self::navigate_with`] does for an address-bar load.
     pub fn activate(
         &mut self,
-        load: impl FnMut(&Url) -> Option<String>,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
         let Some(index) = self.focus else {
@@ -169,7 +211,7 @@ impl Page {
     pub fn follow(
         &mut self,
         href: &str,
-        load: impl FnMut(&Url) -> Option<String>,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
         let Some(base) = self.url.clone() else {
@@ -228,14 +270,16 @@ impl Page {
         element.href().map(String::from)
     }
 
-    /// GET submission for the form that contains `index`.
+    /// Submit the form that contains `index`.
     ///
-    /// An empty action is the current document URL. Named text controls become
-    /// the query. Enter on the text control or the submit control both submit.
+    /// An empty action is the current document URL. A GET form puts named text
+    /// controls in the query. A POST form sends those same bytes as the body
+    /// and leaves the query as the action resolved it. Enter on the text
+    /// control or the submit control both submit.
     fn submit_control(
         &mut self,
         index: usize,
-        load: impl FnMut(&Url) -> Option<String>,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
         let Some(element) = element_by_index(self.document.children(), index) else {
@@ -250,12 +294,18 @@ impl Page {
         let Some(base) = self.url.clone() else {
             return false;
         };
-        let query = form_query(&form);
+        let fields = form_query(&form);
         let action = form.action().unwrap_or("");
-        let Some(next) = form_target(&base, action, &query) else {
+        if form_is_post(&form) {
+            let Ok(next) = Url::parse(action, Some(&base)) else {
+                return false;
+            };
+            return self.navigate_request(next, Some(&fields), load, image);
+        }
+        let Some(next) = form_target(&base, action, &fields) else {
             return false;
         };
-        self.navigate_with(next, load, image)
+        self.navigate_request(next, None, load, image)
     }
 
     fn hit_is_link(&self, index: usize) -> bool {
@@ -337,6 +387,11 @@ fn enclosing_form<'a>(element: &Element<'a>) -> Option<Element<'a>> {
             }
         }
     }
+}
+
+fn form_is_post(form: &Element<'_>) -> bool {
+    form.method()
+        .is_some_and(|method| method.eq_ignore_ascii_case("post"))
 }
 
 fn form_query(form: &Element<'_>) -> String {

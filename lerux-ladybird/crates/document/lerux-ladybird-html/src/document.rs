@@ -64,6 +64,7 @@ enum NodeData {
         href: Option<Box<str>>,
         src: Option<Box<str>>,
         action: Option<Box<str>>,
+        method: Option<Box<str>>,
         input_type: Option<Box<str>>,
         control_name: Option<Box<str>>,
         control_value: Option<Box<str>>,
@@ -387,6 +388,13 @@ impl Document {
         action.as_deref()
     }
 
+    fn method_attribute(&self, node: NodeId) -> Option<&str> {
+        let NodeData::Element { method, .. } = &self.nodes[node.0].data else {
+            unreachable!("element id");
+        };
+        method.as_deref()
+    }
+
     fn input_type_attribute(&self, node: NodeId) -> Option<&str> {
         let NodeData::Element { input_type, .. } = &self.nodes[node.0].data else {
             unreachable!("element id");
@@ -491,6 +499,14 @@ impl<'a> Element<'a> {
     #[must_use]
     pub fn action(&self) -> Option<&'a str> {
         self.document.action_attribute(self.node)
+    }
+
+    /// The `method` attribute as the start tag wrote it.
+    ///
+    /// [`None`] means the attribute was absent. A form then submits with GET.
+    #[must_use]
+    pub fn method(&self) -> Option<&'a str> {
+        self.document.method_attribute(self.node)
     }
 
     /// The `type` attribute as the start tag wrote it.

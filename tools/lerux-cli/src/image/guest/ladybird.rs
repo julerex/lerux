@@ -156,7 +156,7 @@ mod tests {
             "request server heap"
         );
         assert!(
-            request_main.contains("STACK_SIZE: usize = 0x4000"),
+            request_main.contains("STACK_SIZE: usize = 0x8000"),
             "request server worker stack"
         );
     }

@@ -1,6 +1,6 @@
 use lerux_ladybird_http::{
-    request_page_zeroed, response_body, Load, RequestPage, ResponseBody, BODY_CAP,
-    REQUEST_STATE_IDLE, TLS_NAME, URL_CAP,
+    request_page_zeroed, response_body, Load, RequestPage, ResponseBody, BODY_CAP, METHOD_GET,
+    METHOD_POST, REQUEST_BODY_CAP, REQUEST_STATE_ERR, REQUEST_STATE_IDLE, TLS_NAME, URL_CAP,
 };
 
 #[test]
@@ -15,6 +15,35 @@ fn fixture_url_is_one_get_for_the_smoke_host() {
         &buf[..n],
         b"GET /fixture.html HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n"
     );
+}
+
+#[test]
+fn post_body_is_urlencoded_and_stays_off_the_target() {
+    let load = Load::parse("https://host:8443/posted").expect("posted url");
+    assert_eq!(load.target(), "/posted");
+    let mut buf = [0u8; 256];
+    let n = load.write_post(b"q=a+b", &mut buf).expect("post");
+    assert_eq!(
+        &buf[..n],
+        b"POST /posted HTTP/1.1\r\nHost: host\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 5\r\nConnection: close\r\n\r\nq=a+b"
+    );
+}
+
+#[test]
+fn a_request_body_past_the_page_cap_sets_the_error_state() {
+    let mut page = request_page_zeroed();
+    let url = b"https://host:8443/posted";
+    assert!(page.set_post(url, b"q=x"));
+    assert_eq!(page.method, METHOD_POST);
+    assert_eq!(page.request_body(), b"q=x");
+    assert_eq!(page.state, REQUEST_STATE_IDLE);
+    let mut refused = request_page_zeroed();
+    assert!(refused.set_url(url));
+    assert!(!refused.set_post(url, &[b'a'; REQUEST_BODY_CAP + 1]));
+    assert_eq!(refused.method, METHOD_GET);
+    assert_eq!(refused.request_body(), b"");
+    assert_eq!(refused.state, REQUEST_STATE_ERR);
+    assert_eq!(refused.url(), url);
 }
 
 #[test]

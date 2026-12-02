@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-02
 
-**Status:** Not started. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
+**Status:** Milestone 1 has landed. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
 
 **Goal:** Close the gaps [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) leaves after milestone 20, in an order that can build on that image. The browser is still the one named in that file: Rust, `#![no_std]` plus `alloc`, modelled on Ladybird and rewritten in Rust, not a port of the Ladybird, Chromium, or WebKit C++ sources.
 
@@ -26,6 +26,8 @@ These hold for every milestone. The rules in [lerux-ladybird/PLAN.md](../../../l
 **Ladybird:** HTML form submission. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) milestone 17 submits a GET form and leaves POST out.
 
 **Exit:** A host test builds the body of a POST form. `just test-ladybird` submits that form and the following pixel line is the response document.
+
+**Status note:** A POST form stores its fields as `application/x-www-form-urlencoded` and leaves the query empty. A body longer than the request page cap sets the error state and is not sent. The guest types `https://host:8443/post.html`, tabs to the control, and expects `title posted` and `pixel 000000ff`. GET `/sent?q=x` is unchanged. `ci` stays false.
 
 - The form's `method` is POST. The action resolves with `lerux-ladybird-url`. An empty action is the current document's URL. The fields are the request body, `application/x-www-form-urlencoded`, and the URL query stays empty. A space in a value is stored as `+`.
 - `request_server` writes that body on the request. The response body is still the shared region of 64 KiB. A request body that does not fit the page's body cap sets the error state and does not send.

@@ -229,6 +229,8 @@ script = [
   { send = "\t\r", expect = "title child" },
   { send = "\u001bhttps://host:8443/form.html\r", expect = "title form" },
   { send = "\t\r", expect = "title sent\npixel 000000ff" },
+  { send = "\u001bhttps://host:8443/post.html\r", expect = "title post" },
+  { send = "\t\r", expect = "title posted\npixel 000000ff" },
   { send = "\u001bhttps://host:8443/wasm.html\r", expect = "title wasm 7" },
   { send = "\u001bhttps://host:8443/worker.html\r", expect = "worker ok" },
 ]

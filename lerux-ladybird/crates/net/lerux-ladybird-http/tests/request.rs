@@ -1,6 +1,7 @@
 use lerux_ladybird_http::{
-    request_page_zeroed, response_body, Load, RequestPage, ResponseBody, BODY_CAP, METHOD_GET,
-    METHOD_POST, REQUEST_BODY_CAP, REQUEST_STATE_ERR, REQUEST_STATE_IDLE, TLS_NAME, URL_CAP,
+    request_page_zeroed, response_body, CookieJar, Load, RequestPage, ResponseBody, BODY_CAP,
+    METHOD_GET, METHOD_POST, REQUEST_BODY_CAP, REQUEST_STATE_ERR, REQUEST_STATE_IDLE, TLS_NAME,
+    URL_CAP,
 };
 
 #[test]
@@ -44,6 +45,25 @@ fn a_request_body_past_the_page_cap_sets_the_error_state() {
     assert_eq!(refused.request_body(), b"");
     assert_eq!(refused.state, REQUEST_STATE_ERR);
     assert_eq!(refused.url(), url);
+}
+
+#[test]
+fn a_set_cookie_is_sent_on_the_next_request() {
+    let mut jar = CookieJar::empty();
+    let raw = b"HTTP/1.1 200 OK\r\nSet-Cookie: id=lerux\r\nContent-Length: 2\r\n\r\nOK";
+    jar.observe(raw);
+    assert_eq!(jar.header(), Some("id=lerux"));
+    let load = Load::parse("https://host:8443/crumb").expect("crumb url");
+    let mut buf = [0u8; 256];
+    let n = load.write_get_cookie(jar.header(), &mut buf).expect("get");
+    assert!(buf[..n]
+        .windows(b"Cookie: id=lerux\r\n".len())
+        .any(|window| window == b"Cookie: id=lerux\r\n"));
+    assert_eq!(load.target(), "/crumb");
+    jar.observe(
+        b"HTTP/1.1 200 OK\r\nSet-Cookie: id=other; Domain=example\r\nContent-Length: 0\r\n\r\n",
+    );
+    assert_eq!(jar.header(), Some("id=lerux"));
 }
 
 #[test]

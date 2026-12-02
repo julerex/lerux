@@ -16,6 +16,8 @@ const GET_TAIL: &[u8] = b" HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n";
 const POST_PREFIX: &[u8] = b"POST ";
 const POST_MIDDLE: &[u8] = b" HTTP/1.1\r\nHost: host\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: ";
 const POST_TAIL: &[u8] = b"\r\nConnection: close\r\n\r\n";
+const GET_COOKIE_HOST: &[u8] = b" HTTP/1.1\r\nHost: host\r\nCookie: ";
+const GET_COOKIE_TAIL: &[u8] = b"\r\nConnection: close\r\n\r\n";
 
 /// The URL cannot be loaded by this request server.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,6 +71,48 @@ impl Load {
     ///
     /// Returns [`RequestError`] when `out` is shorter than the request.
     pub fn write_get(&self, out: &mut [u8]) -> Result<usize, RequestError> {
+        self.write_get_cookie(None, out)
+    }
+
+    /// [`Self::write_get`], and send `cookie` as `Cookie` when it is present.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RequestError`] when `out` is shorter than the request, or
+    /// when `cookie` contains a space, a carriage return, or a line feed.
+    pub fn write_get_cookie(
+        &self,
+        cookie: Option<&str>,
+        out: &mut [u8],
+    ) -> Result<usize, RequestError> {
+        let Some(cookie) = cookie else {
+            return self.write_get_plain(out);
+        };
+        if !cookie_ok(cookie) {
+            return Err(RequestError);
+        }
+        let target = self.target.as_bytes();
+        let cookie = cookie.as_bytes();
+        let len = GET_PREFIX
+            .len()
+            .checked_add(target.len())
+            .and_then(|sum| sum.checked_add(GET_COOKIE_HOST.len()))
+            .and_then(|sum| sum.checked_add(cookie.len()))
+            .and_then(|sum| sum.checked_add(GET_COOKIE_TAIL.len()))
+            .ok_or(RequestError)?;
+        if len > out.len() {
+            return Err(RequestError);
+        }
+        let mut at = 0usize;
+        at = copy_at(out, at, GET_PREFIX);
+        at = copy_at(out, at, target);
+        at = copy_at(out, at, GET_COOKIE_HOST);
+        at = copy_at(out, at, cookie);
+        at = copy_at(out, at, GET_COOKIE_TAIL);
+        Ok(at)
+    }
+
+    fn write_get_plain(&self, out: &mut [u8]) -> Result<usize, RequestError> {
         let target = self.target.as_bytes();
         let len = GET_PREFIX
             .len()
@@ -141,6 +185,13 @@ fn write_usize(mut value: usize, out: &mut [u8; 10]) -> &[u8] {
         out[index] = digits[used - 1 - index];
     }
     &out[..used]
+}
+
+fn cookie_ok(cookie: &str) -> bool {
+    !cookie.is_empty()
+        && cookie
+            .bytes()
+            .all(|byte| byte != b' ' && byte != b'\r' && byte != b'\n')
 }
 
 fn target_ok(target: &[u8]) -> bool {

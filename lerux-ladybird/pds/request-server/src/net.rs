@@ -26,7 +26,9 @@ use smoltcp::{
 };
 
 use lerux_cothread::microkit_cothread_recv_ntfn;
-use lerux_ladybird_http::{response_body, ResponseBody, BODY_CAP, RESPONSE_SLACK, TLS_NAME};
+use lerux_ladybird_http::{
+    response_body, CookieJar, ResponseBody, BODY_CAP, RESPONSE_SLACK, TLS_NAME,
+};
 use lerux_posix::{Errno, SockFd, Sockets, Tcp};
 use lerux_sddf::{
     net_buffers_init, net_client_config_t, net_connection_resource_t, net_queue_handle_t,
@@ -101,10 +103,10 @@ pub fn on_notify(channels: ChannelSet) {
 /// this function puts the curve25519 window and the rustls client hello on
 /// the same 0x4000 worker stack.
 #[inline(never)]
-pub fn fetch(request: &[u8], port: u16, out: &mut [u8]) -> Result<usize, ()> {
+pub fn fetch(request: &[u8], port: u16, out: &mut [u8], jar: &mut CookieJar) -> Result<usize, ()> {
     let sockets = sockets()?;
     let fd = sockets.socket().map_err(|_| ())?;
-    let result = exchange(sockets, fd, request, port, out);
+    let result = exchange(sockets, fd, request, port, out, jar);
     let _ = sockets.close(fd);
     result
 }
@@ -116,11 +118,12 @@ fn exchange(
     request: &[u8],
     port: u16,
     out: &mut [u8],
+    jar: &mut CookieJar,
 ) -> Result<usize, ()> {
     sockets
         .connect(fd, GATEWAY.octets(), port)
         .map_err(|_| ())?;
-    http_exchange(sockets, fd, request, out)
+    http_exchange(sockets, fd, request, out, jar)
 }
 
 fn map() -> &'static Map {
@@ -407,17 +410,21 @@ fn http_exchange(
     fd: SockFd,
     request: &[u8],
     out: &mut [u8],
+    jar: &mut CookieJar,
 ) -> Result<usize, ()> {
     let mut session = Box::new(ClientSession::new(TLS_NAME).map_err(|_| ())?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..STEPS {
         if let Some(len) = take_ready(&raw, out)? {
+            jar.observe(&raw);
             return Ok(len);
         }
         step(&mut session, sockets, fd, request, &mut raw, &mut requested)?;
     }
-    take_ready(&raw, out)?.ok_or(())
+    let len = take_ready(&raw, out)?.ok_or(())?;
+    jar.observe(&raw);
+    Ok(len)
 }
 
 fn step(

@@ -5,10 +5,10 @@
 //! `POST /posted` which requires the body `q=x`. A query on an otherwise
 //! matching path is a 404: `GET /fixture.html?q=hi` does not serve
 //! `/fixture.html`. One connection carries one response, then
-//! `Connection: close`. Sixteen connections, then the helper stops. The Ladybird
+//! `Connection: close`. Eighteen connections, then the helper stops. The Ladybird
 //! smoke uses six during boot, then the link, the followed link, the GET form,
-//! the GET response, the POST form, the POST response, the WebAssembly page,
-//! its module, and the worker.
+//! the GET response, the POST form, the POST response, the cookie, the cookie
+//! echo, the WebAssembly page, its module, and the worker.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -21,7 +21,11 @@
 //! `support/payload/fixtures/browser/forms/form.html`. `GET /sent?q=x` serves
 //! `support/payload/fixtures/browser/forms/sent.html`. `GET /post.html` serves
 //! `support/payload/fixtures/browser/forms/post.html`. `POST /posted` with body
-//! `q=x` serves `support/payload/fixtures/browser/forms/posted.html`. `GET /grid.png` serves
+//! `q=x` serves `support/payload/fixtures/browser/forms/posted.html`. `GET /cookie.html`
+//! sets `Set-Cookie: id=lerux` and serves
+//! `support/payload/fixtures/browser/forms/cookie.html`. `GET /crumb` serves
+//! `support/payload/fixtures/browser/forms/crumb.html` only when the request
+//! carries `Cookie: id=lerux`. `GET /grid.png` serves
 //! `support/payload/fixtures/browser/sample/grid.png`. `GET /smoke.lrw` serves
 //! `support/payload/fixtures/prog/smoke.lrw`. `GET /go` is a `302` whose `Location` is
 //! `/fixture.html` and whose body is empty. Desk pages (`desk.html`,
@@ -46,9 +50,10 @@ const RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: cl
 const NOT_FOUND: &[u8] =
     b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found";
 const GO: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /fixture.html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+const COOKIE_KEY: &[u8] = b"cookie:";
 
 /// Joint interactive smoke may GET twice (retries). One-shot boards still work.
-const TURNS: usize = 16;
+const TURNS: usize = 18;
 
 pub fn https_one(port: u16) -> Result<()> {
     let config = server_config()?;
@@ -222,6 +227,17 @@ fn entity(buf: &[u8]) -> &[u8] {
 
 fn response_for_request(request: &[u8]) -> Result<Vec<u8>> {
     let path = path_from_http_request(request);
+    if path == b"/cookie.html" {
+        let file = load_support_file("support/payload/fixtures/browser/forms/cookie.html")?;
+        return Ok(with_set_cookie(&file));
+    }
+    if path == b"/crumb" {
+        if request_cookie_is(request, b"id=lerux") {
+            let file = load_support_file("support/payload/fixtures/browser/forms/crumb.html")?;
+            return Ok(length_prefixed(b"text/html; charset=utf-8", &file));
+        }
+        return Ok(NOT_FOUND.to_vec());
+    }
     if request_method(request) == b"POST" && path == b"/posted" {
         if entity(request) == b"q=x" {
             let file = load_support_file("support/payload/fixtures/browser/forms/posted.html")?;
@@ -273,6 +289,50 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         return GO.to_vec();
     }
     NOT_FOUND.to_vec()
+}
+
+fn with_set_cookie(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nSet-Cookie: id=lerux\r\nContent-Length: "
+            .as_slice(),
+    );
+    out.extend_from_slice(body.len().to_string().as_bytes());
+    out.extend_from_slice(b"\r\nConnection: close\r\n\r\n");
+    out.extend_from_slice(body);
+    out
+}
+
+fn request_cookie_is(request: &[u8], expected: &[u8]) -> bool {
+    let Some(split) = header_split(request) else {
+        return false;
+    };
+    let headers = &request[..split];
+    let mut rest = headers;
+    while !rest.is_empty() {
+        let line_end = rest
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .unwrap_or(rest.len());
+        let mut line = &rest[..line_end];
+        if let Some(stripped) = line.strip_suffix(b"\r") {
+            line = stripped;
+        }
+        if line.len() >= COOKIE_KEY.len()
+            && line[..COOKIE_KEY.len()].eq_ignore_ascii_case(COOKIE_KEY)
+        {
+            let mut value = &line[COOKIE_KEY.len()..];
+            while value.first().is_some_and(|byte| *byte == b' ') {
+                value = &value[1..];
+            }
+            return value == expected;
+        }
+        rest = if line_end < rest.len() {
+            &rest[line_end + 1..]
+        } else {
+            b""
+        };
+    }
+    false
 }
 
 fn length_prefixed(content_type: &[u8], body: &[u8]) -> Vec<u8> {
@@ -428,6 +488,28 @@ mod tests {
             b"POST /posted HTTP/1.1\r\nContent-Length: 3\r\n\r\n"
         ));
         assert!(request_complete(raw));
+    }
+
+    #[test]
+    fn the_cookie_comes_back_on_the_next_request() {
+        let set = response_for_request(
+            b"GET /cookie.html HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n",
+        )
+        .expect("set");
+        assert!(set
+            .windows(b"Set-Cookie: id=lerux\r\n".len())
+            .any(|window| window == b"Set-Cookie: id=lerux\r\n"));
+        let missing =
+            response_for_request(b"GET /crumb HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n")
+                .expect("missing");
+        assert!(missing.starts_with(b"HTTP/1.1 404"));
+        let echo = response_for_request(
+            b"GET /crumb HTTP/1.1\r\nHost: host\r\nCookie: id=lerux\r\nConnection: close\r\n\r\n",
+        )
+        .expect("echo");
+        assert!(echo
+            .windows(b"<title>crumb</title>".len())
+            .any(|window| window == b"<title>crumb</title>"));
     }
 
     #[test]

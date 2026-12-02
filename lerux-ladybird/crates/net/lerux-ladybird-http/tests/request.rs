@@ -1,7 +1,7 @@
 use lerux_ladybird_http::{
-    request_page_zeroed, response_body, CookieJar, Load, RequestPage, ResponseBody, BODY_CAP,
-    METHOD_GET, METHOD_POST, REQUEST_BODY_CAP, REQUEST_STATE_ERR, REQUEST_STATE_IDLE, TLS_NAME,
-    URL_CAP,
+    classify_redirect, redirect_keeps_method, request_page_zeroed, response_body, CookieJar, Load,
+    RedirectClass, RequestPage, ResponseBody, BODY_CAP, METHOD_GET, METHOD_POST, REQUEST_BODY_CAP,
+    REQUEST_STATE_ERR, REQUEST_STATE_IDLE, TLS_NAME, URL_CAP,
 };
 
 #[test]
@@ -64,6 +64,38 @@ fn a_set_cookie_is_sent_on_the_next_request() {
         b"HTTP/1.1 200 OK\r\nSet-Cookie: id=other; Domain=example\r\nContent-Length: 0\r\n\r\n",
     );
     assert_eq!(jar.header(), Some("id=lerux"));
+}
+
+#[test]
+fn one_redirect_follows_a_path_and_a_second_is_not_taken() {
+    let raw = b"HTTP/1.1 302 Found\r\nLocation: /fixture.html\r\nContent-Length: 0\r\n\r\n";
+    match classify_redirect("https://host:8443/go", raw) {
+        RedirectClass::Follow { status, url } => {
+            assert_eq!(status, 302);
+            assert_eq!(url, "https://host:8443/fixture.html");
+            assert!(!redirect_keeps_method(status));
+        }
+        RedirectClass::NotRedirect | RedirectClass::Reject => panic!("path hop"),
+    }
+    let absolute = b"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://host:8443/fixture.html\r\nContent-Length: 0\r\n\r\n";
+    match classify_redirect("https://host:8443/go", absolute) {
+        RedirectClass::Follow { status, url } => {
+            assert_eq!(status, 307);
+            assert_eq!(url, "https://host:8443/fixture.html");
+            assert!(redirect_keeps_method(status));
+        }
+        RedirectClass::NotRedirect | RedirectClass::Reject => panic!("absolute hop"),
+    }
+    let other = b"HTTP/1.1 302 Found\r\nLocation: https://example.com/fixture.html\r\nContent-Length: 0\r\n\r\n";
+    assert!(matches!(
+        classify_redirect("https://host:8443/go", other),
+        RedirectClass::Reject
+    ));
+    let plain = b"HTTP/1.1 302 Found\r\nLocation: http://host:8443/fixture.html\r\nContent-Length: 0\r\n\r\n";
+    assert!(matches!(
+        classify_redirect("https://host:8443/go", plain),
+        RedirectClass::Reject
+    ));
 }
 
 #[test]

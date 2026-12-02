@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-02
 
-**Status:** Milestone 2 has landed. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
+**Status:** Milestone 3 has landed. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
 
 **Goal:** Close the gaps [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) leaves after milestone 20, in an order that can build on that image. The browser is still the one named in that file: Rust, `#![no_std]` plus `alloc`, modelled on Ladybird and rewritten in Rust, not a port of the Ladybird, Chromium, or WebKit C++ sources.
 
@@ -55,6 +55,8 @@ Out of scope: `Expires`, `Max-Age`, `Domain` for a host other than `host`, and `
 **Ladybird:** navigation follows a redirect response. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) milestone 10 treats a status other than 200, including a redirect, as an error.
 
 **Exit:** A host test follows one `Location` that is a path. `just test-ladybird` loads `https://host:8443/go` and paints the fixture the existing `302` points at.
+
+**Status note:** `GET /go` is still the one `302` to `/fixture.html`. The guest follows that path, and the smoke expects `title lerux` and `pixel 000000ff`. A second hop, another scheme, or another host is an error. The cookie jar is kept. `ci` stays false.
 
 - Status 301, 302, 303, 307, and 308 with a `Location` are one hop. The hop is a path or an absolute `https` URL whose host is `host`. A `Set-Cookie` on that response is stored before the hop. A 302 or 303 of a POST becomes a GET. A 307 or 308 keeps the method and the body.
 - A second redirect, a `Location` with a scheme other than `https`, or a host other than `host` sets the error state. The jar from milestone 2 is kept.

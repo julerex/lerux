@@ -5,10 +5,11 @@
 //! `POST /posted` which requires the body `q=x`. A query on an otherwise
 //! matching path is a 404: `GET /fixture.html?q=hi` does not serve
 //! `/fixture.html`. One connection carries one response, then
-//! `Connection: close`. Eighteen connections, then the helper stops. The Ladybird
+//! `Connection: close`. Twenty connections, then the helper stops. The Ladybird
 //! smoke uses six during boot, then the link, the followed link, the GET form,
 //! the GET response, the POST form, the POST response, the cookie, the cookie
-//! echo, the WebAssembly page, its module, and the worker.
+//! echo, the redirect and the fixture it names, the WebAssembly page, its
+//! module, and the worker.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -53,7 +54,7 @@ const GO: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /fixture.html\r\nContent-Len
 const COOKIE_KEY: &[u8] = b"cookie:";
 
 /// Joint interactive smoke may GET twice (retries). One-shot boards still work.
-const TURNS: usize = 18;
+const TURNS: usize = 20;
 
 pub fn https_one(port: u16) -> Result<()> {
     let config = server_config()?;

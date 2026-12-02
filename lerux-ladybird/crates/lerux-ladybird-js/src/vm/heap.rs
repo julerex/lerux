@@ -19,17 +19,22 @@ pub(crate) enum Data {
     HostFn(u16),
     /// A host object. The id is not a heap cell.
     Foreign(u32),
+    /// The `Promise` constructor. It is not a heap cell.
+    PromiseCtor,
+    /// A settled promise. The index is a heap cell.
+    Promise(u32),
 }
 
 impl Data {
     fn heap_index(self) -> Option<u32> {
         match self {
-            Self::String(index) | Self::Object(index) => Some(index),
+            Self::String(index) | Self::Object(index) | Self::Promise(index) => Some(index),
             Self::Undefined
             | Self::Boolean(_)
             | Self::Number(_)
             | Self::HostFn(_)
-            | Self::Foreign(_) => None,
+            | Self::Foreign(_)
+            | Self::PromiseCtor => None,
         }
     }
 }
@@ -43,6 +48,10 @@ enum Object {
     Env {
         slots: Vec<Data>,
         parent: Option<u32>,
+    },
+    Promise {
+        rejected: bool,
+        value: Data,
     },
 }
 
@@ -78,6 +87,17 @@ impl Heap {
         self.alloc(Object::Function { chunk, env })
     }
 
+    pub(crate) fn alloc_promise(&mut self, rejected: bool, value: Data) -> Result<u32, Error> {
+        self.alloc(Object::Promise { rejected, value })
+    }
+
+    pub(crate) fn promise(&self, index: u32) -> Option<(bool, Data)> {
+        match self.object(index)? {
+            Object::Promise { rejected, value } => Some((*rejected, *value)),
+            Object::String(_) | Object::Function { .. } | Object::Env { .. } => None,
+        }
+    }
+
     pub(crate) fn alloc_env(&mut self, locals: u16, parent: Option<u32>) -> Result<u32, Error> {
         let mut slots = Vec::new();
         slots.resize(usize::from(locals), Data::Undefined);
@@ -87,7 +107,7 @@ impl Heap {
     pub(crate) fn string(&self, index: u32) -> Option<&str> {
         match self.object(index)? {
             Object::String(text) => Some(text.as_str()),
-            Object::Function { .. } | Object::Env { .. } => None,
+            Object::Function { .. } | Object::Env { .. } | Object::Promise { .. } => None,
         }
     }
 
@@ -98,21 +118,21 @@ impl Heap {
     pub(crate) fn function(&self, index: u32) -> Option<(u16, u32)> {
         match self.object(index)? {
             Object::Function { chunk, env } => Some((*chunk, *env)),
-            Object::String(_) | Object::Env { .. } => None,
+            Object::String(_) | Object::Env { .. } | Object::Promise { .. } => None,
         }
     }
 
     pub(crate) fn parent(&self, index: u32) -> Option<u32> {
         match self.object(index)? {
             Object::Env { parent, .. } => *parent,
-            Object::String(_) | Object::Function { .. } => None,
+            Object::String(_) | Object::Function { .. } | Object::Promise { .. } => None,
         }
     }
 
     pub(crate) fn slot(&self, env: u32, slot: u16) -> Option<Data> {
         match self.object(env)? {
             Object::Env { slots, .. } => slots.get(usize::from(slot)).copied(),
-            Object::String(_) | Object::Function { .. } => None,
+            Object::String(_) | Object::Function { .. } | Object::Promise { .. } => None,
         }
     }
 
@@ -193,6 +213,11 @@ impl Heap {
             Object::String(_) => {}
             Object::Function { env, .. } => work.push(*env),
             Object::Env { slots, parent } => push_env(slots, *parent, work),
+            Object::Promise { value, .. } => {
+                if let Some(index) = value.heap_index() {
+                    work.push(index);
+                }
+            }
         }
     }
 

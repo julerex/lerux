@@ -3,7 +3,7 @@
 //! Arithmetic pops and pushes the operand stack. Bindings live in environment
 //! objects on the mark-and-sweep heap. A call allocates a fresh environment.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{collections::VecDeque, string::String, vec::Vec};
 
 use crate::{
     error::Error,
@@ -27,9 +27,27 @@ pub(crate) fn execute(
     loop {
         match vm.step(host)? {
             Control::Continue => {}
-            Control::Done(data) => return vm.export(data),
+            Control::Done(data) => {
+                if vm.saved.is_none() {
+                    vm.saved = Some(data);
+                }
+                vm.running = None;
+                if vm.start_job()? {
+                    continue;
+                }
+                if vm.unhandled_rejection() {
+                    return Err(Error::runtime());
+                }
+                return vm.export(vm.saved.unwrap_or(Data::Undefined));
+            }
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct Job {
+    function: u32,
+    argument: Data,
 }
 
 enum Control {
@@ -68,6 +86,15 @@ struct Vm {
     stack: Vec<Data>,
     frames: Vec<Frame>,
     steps: u32,
+    jobs: VecDeque<Job>,
+    /// The job dequeued for the callback that has not been entered yet, or is running.
+    ///
+    /// Collection can run after the job leaves the queue and before its frame
+    /// exists. The queue roots do not cover that gap.
+    running: Option<Job>,
+    /// The script value kept while later jobs allocate.
+    saved: Option<Data>,
+    unhandled: Vec<u32>,
 }
 
 impl Vm {
@@ -84,6 +111,10 @@ impl Vm {
             stack: Vec::new(),
             frames: Vec::new(),
             steps: 0,
+            jobs: VecDeque::new(),
+            running: None,
+            saved: None,
+            unhandled: Vec::new(),
         })
     }
 
@@ -135,6 +166,7 @@ impl Vm {
             Instr::Get(index) => self.op_get(index, host)?,
             Instr::Set(index) => self.op_set(index, host)?,
             Instr::Method(index, argc) => self.op_method(index, argc, host)?,
+            Instr::Promise => self.push(Data::PromiseCtor)?,
             Instr::Return => return self.op_return(),
         }
         Ok(Control::Continue)
@@ -278,7 +310,11 @@ impl Vm {
             Data::Boolean(bit) => bit,
             Data::Number(number) => number_is_true(number),
             Data::String(index) => self.heap.string_nonempty(index),
-            Data::Object(_) | Data::HostFn(_) | Data::Foreign(_) => true,
+            Data::Object(_)
+            | Data::HostFn(_)
+            | Data::Foreign(_)
+            | Data::PromiseCtor
+            | Data::Promise(_) => true,
         }
     }
 
@@ -300,6 +336,20 @@ impl Vm {
                 }
             }
         }
+        for job in &self.jobs {
+            values.push(Data::Object(job.function));
+            values.push(job.argument);
+        }
+        if let Some(job) = self.running {
+            values.push(Data::Object(job.function));
+            values.push(job.argument);
+        }
+        if let Some(saved) = self.saved {
+            values.push(saved);
+        }
+        for id in &self.unhandled {
+            values.push(Data::Promise(*id));
+        }
         values
     }
 
@@ -316,7 +366,9 @@ impl Vm {
                 let text = self.heap.string(index).ok_or(Error::runtime())?;
                 Ok(Value::String(text.into()))
             }
-            Data::Object(_) | Data::HostFn(_) => Ok(Value::Object),
+            Data::Object(_) | Data::HostFn(_) | Data::PromiseCtor | Data::Promise(_) => {
+                Ok(Value::Object)
+            }
             Data::Foreign(id) => Ok(Value::Foreign(id)),
         }
     }
@@ -380,10 +432,21 @@ impl Vm {
     fn op_method(&mut self, index: u16, argc: u8, host: &mut dyn Host) -> Result<(), Error> {
         let argc = usize::from(argc);
         let object_at = self.callee_at(argc)?;
+        let name = self.const_string(index)?;
+        match self.stack_at(object_at)? {
+            Data::PromiseCtor => return self.settle(&name, argc, object_at),
+            Data::Promise(id) => return self.react(id, &name, argc, object_at),
+            Data::Foreign(_) => {}
+            Data::Undefined
+            | Data::Boolean(_)
+            | Data::Number(_)
+            | Data::String(_)
+            | Data::Object(_)
+            | Data::HostFn(_) => return Err(Error::runtime()),
+        }
         let Data::Foreign(id) = self.stack_at(object_at)? else {
             return Err(Error::runtime());
         };
-        let name = self.const_string(index)?;
         let mut values = Vec::with_capacity(argc);
         for offset in 0..argc {
             let data = self.stack_at(object_at + 1 + offset)?;
@@ -393,6 +456,83 @@ impl Vm {
         self.stack.truncate(object_at);
         let data = self.import(value)?;
         self.push(data)
+    }
+
+    fn settle(&mut self, name: &str, argc: usize, at: usize) -> Result<(), Error> {
+        let rejected = match name {
+            "resolve" => false,
+            "reject" => true,
+            _ => return Err(Error::runtime()),
+        };
+        let value = if argc == 0 {
+            Data::Undefined
+        } else {
+            self.stack_at(at + 1)?
+        };
+        self.maybe_gc();
+        let id = self.heap.alloc_promise(rejected, value)?;
+        if rejected {
+            self.unhandled.push(id);
+        }
+        self.stack.truncate(at);
+        self.push(Data::Promise(id))
+    }
+
+    fn react(&mut self, id: u32, name: &str, argc: usize, at: usize) -> Result<(), Error> {
+        if name != "then" {
+            return Err(Error::runtime());
+        }
+        let (rejected, value) = self.heap.promise(id).ok_or(Error::runtime())?;
+        let fulfill = self.function_arg(at, argc, 0)?;
+        let reject = self.function_arg(at, argc, 1)?;
+        if rejected && reject.is_some() {
+            self.unhandled.retain(|item| *item != id);
+        }
+        let callback = if rejected { reject } else { fulfill };
+        if let Some(function) = callback {
+            self.jobs.push_back(Job {
+                function,
+                argument: value,
+            });
+        }
+        self.stack.truncate(at);
+        self.push(Data::Undefined)
+    }
+
+    fn function_arg(&self, at: usize, argc: usize, offset: usize) -> Result<Option<u32>, Error> {
+        if offset >= argc {
+            return Ok(None);
+        }
+        let Data::Object(index) = self.stack_at(at + 1 + offset)? else {
+            return Ok(None);
+        };
+        Ok(self.heap.function(index).map(|_| index))
+    }
+
+    fn start_job(&mut self) -> Result<bool, Error> {
+        let Some(job) = self.jobs.pop_front() else {
+            return Ok(false);
+        };
+        self.running = Some(job);
+        let (chunk, parent) = self.function_of(Data::Object(job.function))?;
+        let (arity, locals) = self.signature(chunk)?;
+        self.maybe_gc();
+        let env = self.heap.alloc_env(locals, Some(parent))?;
+        if arity > 0 {
+            self.heap.set_slot(env, 0, job.argument)?;
+        }
+        self.stack.clear();
+        self.frames.push(Frame {
+            chunk,
+            ip: 0,
+            env,
+            base: 0,
+        });
+        Ok(true)
+    }
+
+    fn unhandled_rejection(&self) -> bool {
+        !self.unhandled.is_empty()
     }
 
     fn const_string(&self, index: u16) -> Result<String, Error> {
@@ -494,7 +634,9 @@ impl Vm {
             | Data::String(_)
             | Data::Object(_)
             | Data::HostFn(_)
-            | Data::Foreign(_) => Err(Error::runtime()),
+            | Data::Foreign(_)
+            | Data::PromiseCtor
+            | Data::Promise(_) => Err(Error::runtime()),
         }
     }
 

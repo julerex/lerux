@@ -5,7 +5,8 @@
 //! the abstract syntax tree to bytecode, and interprets the bytecode on a
 //! stack machine with a mark-and-sweep heap.
 //!
-//! The language is literals, arithmetic, `let`, `function`, `if`, and calls.
+//! The language is literals, arithmetic, `let`, `function`, `if`, calls, and
+//! `Promise`. `then` queues a microtask that runs after the script returns.
 //! Functions are ordinary objects. A syntax error is returned to the caller.
 
 #![no_std]

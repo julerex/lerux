@@ -31,6 +31,8 @@ pub(crate) enum Instr {
     Set(u16),
     /// Call a method. The string constant index is the name, then the argument count.
     Method(u16, u8),
+    /// Push the `Promise` constructor.
+    Promise,
     Return,
 }
 

@@ -1,6 +1,6 @@
 # Boards
 
-Board names are the `BOARD=` value for `just run`, `just test`, and `just build`. Metadata lives in [`support/config/boards/boards.toml`](../../../support/config/boards/boards.toml). `just build` and `just run` default to `qemu_virt_aarch64`. Bare `just test` boots `qemu_virt_aarch64_browser_sddf`. `just make-lerux-iso-swift` packs one image, `swift_sfx14_41g`, that probes the machine.
+Board names are the `BOARD=` value for `just run`, `just test`, and `just build`. Metadata lives in [`support/config/boards/boards.toml`](../../../support/config/boards/boards.toml). `just build` and `just run` default to `qemu_virt_aarch64`. Bare `just test` boots `qemu_virt_aarch64_ladybird`. `just make-lerux-iso-swift` packs one image, `swift_sfx14_41g`, that probes the machine.
 
 The metal target being driven is the Acer Swift X SFX14-41G (`swift_sfx14_41g`). That one ISO also boots the Gigabyte Z97-D3H, the Dell Inspiron N5010 (`inspiron_n5010`), and any other x86 PC. The stub selects the Swift GOP panel when the framebuffer is `0xfc90000000` and the VGA text page otherwise. It does not map the Inspiron AHCI disk. A VGA boot does not load, store, or bus-master the NVMe window, and it does not program the IOMMU or the MT7921. The stub reserves the panel and the MT7921 window only when the CPU can address them. `just make-lerux-iso-z97` packs the one Z97 image, the I217 shell with the Arch sign-on (`pc_z97_d3h_i217`), and `just make-lerux-iso-inspiron` packs the Inspiron image. The RPi4 workstation lab (`rpi4b_4gb`) stays secondary.
 
@@ -20,7 +20,8 @@ aarch64 init and composed images need the patched SP804 QEMU in [`ci.md`](../../
 | `qemu_virt_aarch64_net_sddf` | aarch64 | `just test-net-sddf` | `net_driver`, `serial_driver`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `net_copy`, `net_client` |
 | `qemu_virt_aarch64_fetch_sddf` | aarch64 | `just test-fetch-sddf` | `blk_driver`, `net_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `fatfs`, `net_copy`, `shell` |
 | `qemu_virt_aarch64_web_sddf` | aarch64 | `just test-web-sddf` | `blk_driver`, `net_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `fatfs`, `net_copy`, `shell` |
-| `qemu_virt_aarch64_browser_sddf` | aarch64 | `just test` | `blk_driver`, `net_driver`, `gpu_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `gpu_virt`, `fatfs`, `net_copy`, `shell` |
+| `qemu_virt_aarch64_browser_sddf` | aarch64 | `just test-browser-sddf` | `blk_driver`, `net_driver`, `gpu_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `gpu_virt`, `fatfs`, `net_copy`, `shell` |
+| `qemu_virt_aarch64_ladybird` | aarch64 | `just test` | `serial_driver`, `serial_virt_tx`, `serial_virt_rx`, `net_driver`, `net_virt_tx`, `net_virt_rx`, `net_copy`, `gpu_driver`, `gpu_virt`, `web_content`, `request_server`, `image_decoder`, `web_worker`, `browser_ui` |
 | `qemu_virt_aarch64_agent_sddf` | aarch64 | `just test-agent-sddf` | `blk_driver`, `net_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `fatfs`, `net_copy`, shell running `sddf-grok.elf`, agent running `sddf-agent.elf` |
 | `qemu_virt_aarch64_program_sddf` | aarch64 | `just test-program-sddf` | fetch roles with `program` (`sddf-program.elf`) in place of the shell |
 | `qemu_virt_aarch64_html` | aarch64 | `just test-html` | Phase 74: html-demo + lerux-html (baked-in fixture) |
@@ -38,7 +39,7 @@ aarch64 init and composed images need the patched SP804 QEMU in [`ci.md`](../../
 | `x86_64_generic_http` | x86_64 | `just test-x86-http` | serial + virtio-pci net + http-server |
 | `rpi4b_4gb` | aarch64 | `BOARD=rpi4b_4gb just image` | hello + serial (PL011; hardware only) |
 
-Milestone 17 stays in [plan-lionsos.md](../../plans/core/plan-lionsos.md). It removed the postcard guest model and did not remove the Ladybird-shaped domains or the postcard servers the browser specs still name. The live browser smoke is `just test-browser-sddf`.
+Milestone 17 stays in [plan-lionsos.md](../../plans/core/plan-lionsos.md). It removed the postcard guest model and did not remove the Ladybird-shaped domains or the postcard servers the browser specs still name. The shell browser smoke is `just test-browser-sddf`. Bare `just test` boots `qemu_virt_aarch64_ladybird`.
 
 ## SDK boards
 

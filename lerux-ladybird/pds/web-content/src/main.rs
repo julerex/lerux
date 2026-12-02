@@ -39,14 +39,14 @@ use lerux_ladybird_image::{
     ImagePage, ENCODED_CAP, ENCODED_VADDR, IMAGE_STATE_ASK, IMAGE_STATE_OK, IMAGE_VADDR, PIXEL_CAP,
     PIXEL_VADDR, WEB_CONTENT_IMAGE_CHANNEL,
 };
-use lerux_ladybird_js::run;
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{Page, Raster, Task, TaskQueue};
+use lerux_ladybird_web::{run_dom, Page, Raster, Task, TaskQueue};
 
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
 const FRAMES_URL: &str = "https://host:8443/frames.html";
 const IMAGE_URL: &str = "https://host:8443/image.html";
-const STACK_SIZE: usize = 0x4000;
+const SCRIPT_URL: &str = "https://host:8443/script.html";
+const STACK_SIZE: usize = 0x1_0000;
 const PAINT_CH: usize = WEB_CONTENT_PAINT_CHANNEL as usize;
 const REQUEST_CH: usize = WEB_CONTENT_REQUEST_CHANNEL as usize;
 const IMAGE_CH: usize = WEB_CONTENT_IMAGE_CHANNEL as usize;
@@ -65,7 +65,7 @@ static STACKS: Stacks = Stacks(UnsafeCell::new(
 
 struct HandlerImpl;
 
-#[protection_domain(heap_size = 1024 * 1024)]
+#[protection_domain(heap_size = 2 * 1024 * 1024)]
 fn init() -> HandlerImpl {
     // SAFETY: `STACKS` is exclusive to this init and the spawned worker.
     let stacks = unsafe { &mut *STACKS.0.get() };
@@ -92,7 +92,7 @@ impl Handler for HandlerImpl {
 extern "C" fn worker() {
     let mut page = Page::new();
     let mut queue = TaskQueue::default();
-    for url in [FIXTURE_URL, FRAMES_URL, IMAGE_URL] {
+    for url in [FIXTURE_URL, FRAMES_URL, IMAGE_URL, SCRIPT_URL] {
         if !prepare(&mut page, url) {
             continue;
         }
@@ -115,7 +115,7 @@ fn drain(page: &mut Page, queue: &mut TaskQueue) {
     while let Some(task) = queue.pop() {
         match task {
             Task::Script(source) => {
-                if run(&source).is_err() {
+                if run_dom(page.document_mut(), &source).is_err() {
                     failed = true;
                 }
             }

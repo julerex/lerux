@@ -17,6 +17,8 @@ pub enum Value {
     String(String),
     /// An ordinary object, including a function.
     Object,
+    /// A host object. The id is meaningful only to the host that created it.
+    Foreign(u32),
 }
 
 impl PartialEq for Value {
@@ -27,6 +29,7 @@ impl PartialEq for Value {
             // Bit equality keeps `-0` distinct and treats identical NaN payloads as equal.
             (Self::Number(left), Self::Number(right)) => left.to_bits() == right.to_bits(),
             (Self::String(left), Self::String(right)) => left == right,
+            (Self::Foreign(left), Self::Foreign(right)) => left == right,
             _ => false,
         }
     }
@@ -40,6 +43,7 @@ impl Debug for Value {
             Self::Number(number) => number.fmt(formatter),
             Self::String(text) => text.fmt(formatter),
             Self::Object => formatter.write_str("object"),
+            Self::Foreign(id) => write!(formatter, "foreign {id}"),
         }
     }
 }

@@ -25,6 +25,12 @@ pub(crate) enum Instr {
     Call(u8),
     /// Push host function `index`. The index matches the name list given to the compiler.
     Host(u16),
+    /// Read a property. The operand is a string constant index.
+    Get(u16),
+    /// Write a property. The operand is a string constant index.
+    Set(u16),
+    /// Call a method. The string constant index is the name, then the argument count.
+    Method(u16, u8),
     Return,
 }
 
@@ -34,6 +40,8 @@ pub(crate) enum Const {
     Boolean(bool),
     String(String),
     Function(u16),
+    /// A host object id. It is not a heap cell.
+    Foreign(u32),
 }
 
 /// A binding owned by an environment `hops` parents away.

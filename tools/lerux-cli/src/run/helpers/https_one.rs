@@ -11,7 +11,8 @@
 //! `support/payload/fixtures/browser/html/paint.html`. `GET /frames.html` serves
 //! `support/payload/fixtures/browser/html/frames.html`. `GET /child.html` serves
 //! `support/payload/fixtures/browser/html/child.html`. `GET /image.html` serves
-//! `support/payload/fixtures/browser/html/image.html`. `GET /grid.png` serves
+//! `support/payload/fixtures/browser/html/image.html`. `GET /script.html` serves
+//! `support/payload/fixtures/browser/script.html`. `GET /grid.png` serves
 //! `support/payload/fixtures/browser/sample/grid.png`. `GET /smoke.lrw` serves
 //! `support/payload/fixtures/prog/smoke.lrw`. `GET /go` is a `302` whose `Location` is
 //! `/fixture.html` and whose body is empty. Desk pages (`desk.html`,
@@ -173,6 +174,7 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         || path == b"/frames.html"
         || path == b"/child.html"
         || path == b"/image.html"
+        || path == b"/script.html"
     {
         return length_prefixed(b"text/html; charset=utf-8", file_body);
     }
@@ -205,6 +207,7 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/frames.html" => "support/payload/fixtures/browser/html/frames.html",
         b"/child.html" => "support/payload/fixtures/browser/html/child.html",
         b"/image.html" => "support/payload/fixtures/browser/html/image.html",
+        b"/script.html" => "support/payload/fixtures/browser/script.html",
         b"/grid.png" => "support/payload/fixtures/browser/sample/grid.png",
         b"/smoke.lrw" => "support/payload/fixtures/prog/smoke.lrw",
         _ => return Ok(Vec::new()),
@@ -336,6 +339,7 @@ mod tests {
             b"/frames.html",
             b"/child.html",
             b"/image.html",
+            b"/script.html",
             b"/grid.png",
             b"/smoke.lrw",
         ] {

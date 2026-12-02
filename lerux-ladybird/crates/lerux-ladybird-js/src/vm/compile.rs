@@ -8,10 +8,14 @@ use crate::{
     opcode::{Chunk, Const, Instr, Upvalue},
 };
 
-pub(crate) fn program(body: &[Stmt], hosts: &[&str]) -> Result<Vec<Chunk>, Error> {
+pub(crate) fn program(
+    body: &[Stmt],
+    hosts: &[&str],
+    objects: &[(&str, u32)],
+) -> Result<Vec<Chunk>, Error> {
     let mut chunks = Vec::new();
     chunks.push(Chunk::placeholder());
-    let chunk = compile_script(body, &mut chunks, hosts)?;
+    let chunk = compile_script(body, &mut chunks, hosts, objects)?;
     let Some(slot) = chunks.first_mut() else {
         return Err(Error::syntax());
     };
@@ -19,8 +23,13 @@ pub(crate) fn program(body: &[Stmt], hosts: &[&str]) -> Result<Vec<Chunk>, Error
     Ok(chunks)
 }
 
-fn compile_script(body: &[Stmt], chunks: &mut Vec<Chunk>, hosts: &[&str]) -> Result<Chunk, Error> {
-    let mut cx = Cx::new(Vec::new(), hosts);
+fn compile_script(
+    body: &[Stmt],
+    chunks: &mut Vec<Chunk>,
+    hosts: &[&str],
+    objects: &[(&str, u32)],
+) -> Result<Chunk, Error> {
+    let mut cx = Cx::new(Vec::new(), hosts, objects);
     cx.items(body, chunks, true)?;
     cx.implicit_return()?;
     Ok(cx.finish(0))
@@ -30,11 +39,12 @@ fn compile_child(
     chunks: &mut Vec<Chunk>,
     parent: &[Name],
     hosts: &[String],
+    objects: &[(String, u32)],
     fun: &FunctionStmt,
 ) -> Result<u16, Error> {
     let index = u16::try_from(chunks.len()).map_err(|_| Error::syntax())?;
     chunks.push(Chunk::placeholder());
-    let chunk = compile_function(chunks, parent, hosts, fun)?;
+    let chunk = compile_function(chunks, parent, hosts, objects, fun)?;
     let Some(slot) = chunks.get_mut(usize::from(index)) else {
         return Err(Error::syntax());
     };
@@ -46,9 +56,10 @@ fn compile_function(
     chunks: &mut Vec<Chunk>,
     parent: &[Name],
     hosts: &[String],
+    objects: &[(String, u32)],
     fun: &FunctionStmt,
 ) -> Result<Chunk, Error> {
-    let mut cx = Cx::new(child_names(parent)?, hosts);
+    let mut cx = Cx::new(child_names(parent)?, hosts, objects);
     let arity = u8::try_from(fun.params.len()).map_err(|_| Error::syntax())?;
     for param in &fun.params {
         cx.declare(param, true)?;
@@ -89,6 +100,7 @@ impl Name {
 struct Cx {
     names: Vec<Name>,
     hosts: Vec<String>,
+    objects: Vec<(String, u32)>,
     scope: u16,
     next_local: u16,
     code: Vec<Instr>,
@@ -97,12 +109,20 @@ struct Cx {
 }
 
 impl Cx {
-    fn new(names: Vec<Name>, hosts: &[impl AsRef<str>]) -> Self {
+    fn new(
+        names: Vec<Name>,
+        hosts: &[impl AsRef<str>],
+        objects: &[(impl AsRef<str>, u32)],
+    ) -> Self {
         Self {
             names,
             hosts: hosts
                 .iter()
                 .map(|name| String::from(name.as_ref()))
+                .collect(),
+            objects: objects
+                .iter()
+                .map(|(name, id)| (String::from(name.as_ref()), *id))
                 .collect(),
             scope: 1,
             next_local: 0,
@@ -192,7 +212,7 @@ impl Cx {
     }
 
     fn emit_function(&mut self, fun: &FunctionStmt, chunks: &mut Vec<Chunk>) -> Result<(), Error> {
-        let index = compile_child(chunks, &self.names, &self.hosts, fun)?;
+        let index = compile_child(chunks, &self.names, &self.hosts, &self.objects, fun)?;
         self.emit_const(Const::Function(index))?;
         let slot = self.local_slot(&fun.name)?;
         self.emit(Instr::Store(slot))?;
@@ -259,8 +279,59 @@ impl Cx {
             Expr::Ident(name) => self.load_name(name),
             Expr::Unary(op, inner) => self.unary(*op, inner, chunks),
             Expr::Binary(op, left, right) => self.binary(*op, left, right, chunks),
-            Expr::Call(callee, args) => self.call(callee, args, chunks),
+            Expr::Call(callee, args) => {
+                if let Expr::Member(object, name) = callee.as_ref() {
+                    self.method(object, name, args, chunks)
+                } else {
+                    self.call(callee, args, chunks)
+                }
+            }
+            Expr::Member(object, name) => self.member(object, name, chunks),
+            Expr::Assign(target, value) => self.assign(target, value, chunks),
         }
+    }
+
+    fn member(&mut self, object: &Expr, name: &str, chunks: &mut Vec<Chunk>) -> Result<(), Error> {
+        self.expr(object, chunks)?;
+        let index = self.string_index(name)?;
+        self.emit(Instr::Get(index))
+    }
+
+    fn assign(
+        &mut self,
+        target: &Expr,
+        value: &Expr,
+        chunks: &mut Vec<Chunk>,
+    ) -> Result<(), Error> {
+        let Expr::Member(object, name) = target else {
+            return Err(Error::syntax());
+        };
+        self.expr(object, chunks)?;
+        self.expr(value, chunks)?;
+        let index = self.string_index(name)?;
+        self.emit(Instr::Set(index))
+    }
+
+    fn method(
+        &mut self,
+        object: &Expr,
+        name: &str,
+        args: &[Expr],
+        chunks: &mut Vec<Chunk>,
+    ) -> Result<(), Error> {
+        self.expr(object, chunks)?;
+        for arg in args {
+            self.expr(arg, chunks)?;
+        }
+        let index = self.string_index(name)?;
+        let count = u8::try_from(args.len()).map_err(|_| Error::syntax())?;
+        self.emit(Instr::Method(index, count))
+    }
+
+    fn string_index(&mut self, text: &str) -> Result<u16, Error> {
+        let index = u16::try_from(self.constants.len()).map_err(|_| Error::syntax())?;
+        self.constants.push(Const::String(String::from(text)));
+        Ok(index)
     }
 
     fn unary(&mut self, op: UnaryOp, inner: &Expr, chunks: &mut Vec<Chunk>) -> Result<(), Error> {
@@ -302,11 +373,14 @@ impl Cx {
                 Place::Up(index) => self.emit(Instr::LoadUp(index)),
             };
         }
-        let Some(index) = self.hosts.iter().position(|name| name == text) else {
+        if let Some(index) = self.hosts.iter().position(|name| name == text) {
+            let index = u16::try_from(index).map_err(|_| Error::syntax())?;
+            return self.emit(Instr::Host(index));
+        }
+        let Some((_, id)) = self.objects.iter().find(|(name, _)| name == text) else {
             return Err(Error::syntax());
         };
-        let index = u16::try_from(index).map_err(|_| Error::syntax())?;
-        self.emit(Instr::Host(index))
+        self.emit_const(Const::Foreign(*id))
     }
 
     fn implicit_return(&mut self) -> Result<(), Error> {
@@ -432,6 +506,9 @@ impl Cx {
             | Instr::Pos
             | Instr::Call(_)
             | Instr::Host(_)
+            | Instr::Get(_)
+            | Instr::Set(_)
+            | Instr::Method(_, _)
             | Instr::Return => return Err(Error::syntax()),
         }
         Ok(())

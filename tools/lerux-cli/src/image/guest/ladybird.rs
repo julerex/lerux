@@ -74,11 +74,11 @@ mod tests {
         assert!(!ui.contains("lerux-logging"), "browser ui manifest");
         assert!(!ui.contains("lerux-interface-types"), "browser ui manifest");
         assert!(
-            web_src.contains("heap_size = 1024 * 1024"),
+            web_src.contains("heap_size = 2 * 1024 * 1024"),
             "web content heap"
         );
         assert!(
-            web_src.contains("STACK_SIZE: usize = 0x4000"),
+            web_src.contains("STACK_SIZE: usize = 0x1_0000"),
             "worker stack"
         );
         assert!(
@@ -102,6 +102,10 @@ mod tests {
         assert!(
             web_src.contains("https://host:8443/image.html"),
             "web content loads the image url"
+        );
+        assert!(
+            web_src.contains("https://host:8443/script.html"),
+            "web content loads the script url"
         );
         assert!(
             !web_src.contains("decode_png"),

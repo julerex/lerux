@@ -425,7 +425,7 @@ fn layout_block<'s, 'd>(
     images: &[(usize, i32, i32)],
 ) -> BlockBox<'s, 'd> {
     if element.style().display() == Display::Flex {
-        return layout_flex(element, border_x, border_y, images);
+        return layout_flex(element, border_x, border_y, containing_width, images);
     }
     if element.element().name() == "img" {
         let (width, height) = image_size(images, element.element().index());
@@ -466,9 +466,11 @@ fn layout_flex<'s, 'd>(
     element: &'s StyledElement<'d>,
     border_x: i32,
     border_y: i32,
+    containing_width: i32,
     images: &[(usize, i32, i32)],
 ) -> BlockBox<'s, 'd> {
     let padding = padding_px(element.style().padding());
+    let content = content_width(element.style(), containing_width);
     let mut cursor = border_x + padding.left;
     let y = border_y + padding.top;
     let mut children = Vec::new();
@@ -486,14 +488,13 @@ fn layout_flex<'s, 'd>(
         row_height = row_height.max(block.rect().height);
         children.push(LayoutBox::Block(block));
     }
-    let width = cursor - border_x + padding.right;
     BlockBox {
         element: element.element(),
         style: element.style(),
         rect: Rect::new(
             border_x,
             border_y,
-            width.max(0),
+            content + padding.left + padding.right,
             padding.top + row_height + padding.bottom,
         ),
         children,

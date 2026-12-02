@@ -100,6 +100,27 @@ fn follow_a_link_then_a_fragment_without_a_second_load() {
 }
 
 #[test]
+fn parent_author_styles_do_not_enter_the_iframe() {
+    let mut page = Page::new();
+    let parent = "<html><head><style>div { display: none }</style><title>parent</title></head><body><iframe src=\"/child.html\"></iframe></body></html>";
+    let child =
+        "<html><head><style>div { color: #ff0000 }</style></head><body><div>x</div></body></html>";
+    let loaded = page.navigate(url("https://host:8443/parent.html"), |next| {
+        match next.path() {
+            "/parent.html" => Some(parent.into()),
+            "/child.html" => Some(child.into()),
+            _ => None,
+        }
+    });
+    assert!(loaded);
+    let mut storage = vec![0u8; FRAME_BYTES];
+    let mut bitmap = Bitmap::frame(&mut storage).expect("frame");
+    page.paint(&mut bitmap);
+    let line = bitmap.pixel_line().expect("child ink");
+    assert_eq!(line.as_bytes(), b"pixel 0000ffff\n");
+}
+
+#[test]
 fn iframe_is_fetched_after_the_parent_and_paints_its_pixels() {
     let mut paths = Vec::new();
     let mut page = Page::new();

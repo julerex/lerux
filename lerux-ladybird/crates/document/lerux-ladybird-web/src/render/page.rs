@@ -237,7 +237,7 @@ impl Page {
         blit_images(layout.children(), &self.images, bitmap, self.scroll);
         bitmap.set_opaque();
         if let (Some(child), Some(rect)) = (&self.child, iframe) {
-            paint_child(child, &sheet, bitmap, shifted(rect, self.scroll));
+            paint_child(child, bitmap, shifted(rect, self.scroll));
         }
     }
 
@@ -901,12 +901,13 @@ fn element_top(layout: &LayoutTree<'_, '_>, id: &str) -> Option<i32> {
     walk(layout.children(), id)
 }
 
-fn paint_child(document: &Document, sheet: &StyleSheet, bitmap: &mut Bitmap<'_>, iframe: Rect) {
+fn paint_child(document: &Document, bitmap: &mut Bitmap<'_>, iframe: Rect) {
     let mut bytes = alloc::vec![0u8; FRAME_BYTES];
     let Some(mut child) = Bitmap::frame(&mut bytes) else {
         return;
     };
-    let styled = StyledDocument::new(document, sheet);
+    let sheet = author_sheet(document);
+    let styled = StyledDocument::new(document, &sheet);
     styled.layout().paintables().paint(&mut child);
     bitmap.blit_rect(iframe, &child, Rect::new(0, 0, iframe.width, iframe.height));
 }

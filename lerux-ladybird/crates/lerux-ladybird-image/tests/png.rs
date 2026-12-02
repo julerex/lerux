@@ -1,7 +1,7 @@
 use lerux_ladybird_image::{decode_png, Image, PngError};
 
 const LENNA: &[u8] =
-    include_bytes!("../../../../support/payload/fixtures/browser/sample/lenna.png");
+    include_bytes!("../../../../support/payload/fixtures/browser/sample/lenna/lenna.png");
 
 /// Four by five RGB, row `y` filtered with PNG filter `y` (None, Sub, Up,
 /// Average, Paeth). The pixels are [`grid`]. Python `zlib.compress(raw, 0)`

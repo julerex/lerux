@@ -36,6 +36,14 @@ pub struct Image {
 }
 
 impl Image {
+    pub(crate) fn new(width: u32, height: u32, pixels: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
     #[must_use]
     pub fn width(&self) -> u32 {
         self.width

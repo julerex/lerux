@@ -135,6 +135,8 @@ pub enum Display {
     Inline,
     Block,
     None,
+    /// A row of items. No wrap, no gap, source order.
+    Flex,
 }
 
 impl Display {
@@ -143,6 +145,7 @@ impl Display {
             ("inline", Self::Inline),
             ("block", Self::Block),
             ("none", Self::None),
+            ("flex", Self::Flex),
         ]
         .into_iter()
         .find_map(|(keyword, display)| text.eq_ignore_ascii_case(keyword).then_some(display))

@@ -12,7 +12,9 @@
 //! A block that also has a block child wraps each inline run in an anonymous
 //! block. The block keeps its computed style for paint.
 //!
-//! Floats, flex, grid, tables, and absolute positioning are out of scope.
+//! `display: flex` is one row in source order, with no wrap. A flex item that
+//! is a block lays out its own children as a block. Floats, grid, tables, and
+//! absolute positioning are out of scope.
 
 use alloc::vec::Vec;
 use core::{
@@ -259,7 +261,7 @@ fn push_element<'s, 'd>(
 ) {
     match element.style().display() {
         Display::None => {}
-        Display::Block => pieces.push(Piece::Block(element)),
+        Display::Block | Display::Flex => pieces.push(Piece::Block(element)),
         Display::Inline => {
             let index = element.element().index();
             let link = if element.element().name() == "a" && element.element().href().is_some() {
@@ -422,6 +424,9 @@ fn layout_block<'s, 'd>(
     containing_width: i32,
     images: &[(usize, i32, i32)],
 ) -> BlockBox<'s, 'd> {
+    if element.style().display() == Display::Flex {
+        return layout_flex(element, border_x, border_y, images);
+    }
     if element.element().name() == "img" {
         let (width, height) = image_size(images, element.element().index());
         return BlockBox {
@@ -455,6 +460,99 @@ fn layout_block<'s, 'd>(
         ),
         children,
     }
+}
+
+fn layout_flex<'s, 'd>(
+    element: &'s StyledElement<'d>,
+    border_x: i32,
+    border_y: i32,
+    images: &[(usize, i32, i32)],
+) -> BlockBox<'s, 'd> {
+    let padding = padding_px(element.style().padding());
+    let mut cursor = border_x + padding.left;
+    let y = border_y + padding.top;
+    let mut children = Vec::new();
+    let mut row_height = 0;
+    for node in element.children() {
+        let StyledNode::Element(item) = node else {
+            continue;
+        };
+        if item.style().display() == Display::None {
+            continue;
+        }
+        cursor += item.style().margin().left;
+        let block = layout_shrink(item, cursor, y, images);
+        cursor += block.rect().width + item.style().margin().right;
+        row_height = row_height.max(block.rect().height);
+        children.push(LayoutBox::Block(block));
+    }
+    let width = cursor - border_x + padding.right;
+    BlockBox {
+        element: element.element(),
+        style: element.style(),
+        rect: Rect::new(
+            border_x,
+            border_y,
+            width.max(0),
+            padding.top + row_height + padding.bottom,
+        ),
+        children,
+    }
+}
+
+fn layout_shrink<'s, 'd>(
+    element: &'s StyledElement<'d>,
+    border_x: i32,
+    border_y: i32,
+    images: &[(usize, i32, i32)],
+) -> BlockBox<'s, 'd> {
+    if element.element().name() == "img" {
+        return layout_block(element, border_x, border_y, 0, images);
+    }
+    let padding = padding_px(element.style().padding());
+    let content_x = border_x + padding.left;
+    let content_y = border_y + padding.top;
+    let (probe, _) = layout_contents(
+        element.children(),
+        content_x,
+        content_y,
+        0,
+        element.style().color(),
+        images,
+    );
+    let content_width = ink_width(&probe, content_x).max(0);
+    let (children, inner) = layout_contents(
+        element.children(),
+        content_x,
+        content_y,
+        content_width,
+        element.style().color(),
+        images,
+    );
+    BlockBox {
+        element: element.element(),
+        style: element.style(),
+        rect: Rect::new(
+            border_x,
+            border_y,
+            content_width + padding.left + padding.right,
+            padding.top + inner + padding.bottom,
+        ),
+        children,
+    }
+}
+
+fn ink_width(boxes: &[LayoutBox<'_, '_>], origin: i32) -> i32 {
+    let mut width = 0;
+    for layout_box in boxes {
+        let reached = match layout_box {
+            LayoutBox::Line(line) => line.rect().x + line.rect().width - origin,
+            LayoutBox::Block(block) => ink_width(block.children(), origin),
+            LayoutBox::Anonymous(anonymous) => ink_width(anonymous.children(), origin),
+        };
+        width = width.max(reached);
+    }
+    width
 }
 
 fn content_width(style: &ComputedStyle, containing_width: i32) -> i32 {

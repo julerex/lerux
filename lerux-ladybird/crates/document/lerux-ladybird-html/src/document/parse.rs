@@ -41,7 +41,7 @@ impl TreeBuilder<'_> {
     fn finish(mut self) -> Document {
         loop {
             match self.mode() {
-                InsertionMode::Title | InsertionMode::Script => {
+                InsertionMode::Title | InsertionMode::Script | InsertionMode::Style => {
                     let end_tag = self.nearest_known().expect("raw text element is open").name;
                     let raw = self.tokenizer.take_raw_text(end_tag);
                     let text = raw.text;

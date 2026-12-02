@@ -180,13 +180,27 @@ fn color_and_font_size_inherit_and_the_rest_reset() {
 
 #[test]
 fn value_outside_the_subset_keeps_the_earlier_value() {
-    let author = "body { color: red; margin: 1em; padding: 1.5px; width: 50%; display: flex }";
+    let author = "body { color: red; margin: 1em; padding: 1.5px; width: 50%; display: grid }";
     let body = style_of(FIXTURE, author, "body");
     assert_eq!(body.color(), Color::BLACK);
     assert_eq!(body.margin(), all(8));
     assert_eq!(body.padding(), all(0));
     assert_eq!(body.width(), Width::Auto);
     assert_eq!(body.display(), Display::Block);
+}
+
+#[test]
+fn flex_computes_from_an_author_rule() {
+    assert_eq!(
+        style_of("<div class=row>x</div>", ".row { display: flex }", "div").display(),
+        Display::Flex
+    );
+    assert_eq!(
+        style_of("<div>x</div>", "", "div").display(),
+        Display::Inline
+    );
+    assert_eq!(style_of(FIXTURE, "", "p").display(), Display::Block);
+    assert_eq!(style_of(FIXTURE, "", "head").display(), Display::None);
 }
 
 #[test]

@@ -84,6 +84,27 @@ fn sibling_vertical_margins_collapse_to_the_larger() {
 }
 
 #[test]
+fn flex_row_places_two_items_in_source_order() {
+    let html = "<div class=row><div class=a>a</div><div class=b>b</div></div>";
+    let author = ".row { display: flex } .a { display: block } .b { display: block }";
+    let document = Document::parse(html);
+    let sheet = StyleSheet::parse(author).expect("author sheet");
+    let styled = StyledDocument::new(&document, &sheet);
+    let tree = styled.layout();
+    let [LayoutBox::Block(row)] = tree.children() else {
+        panic!("row, got {:?}", tree.children());
+    };
+    let [LayoutBox::Block(first), LayoutBox::Block(second)] = row.children() else {
+        panic!("two items, got {:?}", row.children());
+    };
+    assert_eq!(first.rect().y, second.rect().y);
+    assert!(first.rect().x < second.rect().x);
+    assert_eq!(second.rect().x, first.rect().x + first.rect().width);
+    assert_eq!(line_text(first.children()), "a");
+    assert_eq!(line_text(second.children()), "b");
+}
+
+#[test]
 fn mixed_children_wrap_each_text_run_in_an_anonymous_block() {
     let html = "<div class=mix>before<p>child</p>after</div>";
     let document = Document::parse(html);

@@ -248,6 +248,8 @@ script = [
   { send = "\u001bhttps://host:8443/jpeg.html\r", expect = "pixel 808080ff" },
   { send = "\u001bhttps://host:8443/promise.html\r", expect = "title promised" },
   { send = "\u001bhttps://host:8443/reject.html\r", expect = "script err\ntitle kept" },
+  { send = "\u001bhttps://host:8443/eval.html\r", expect = "title eval 3" },
+  { send = "\u001bhttps://host:8443/eval-err.html\r", expect = "script err\ntitle kept" },
 ]
 
 [boards.qemu_virt_riscv64_browser_sddf]

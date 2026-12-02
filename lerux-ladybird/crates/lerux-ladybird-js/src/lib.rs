@@ -6,7 +6,8 @@
 //! stack machine with a mark-and-sweep heap.
 //!
 //! The language is literals, arithmetic, `let`, `function`, `if`, calls, and
-//! `Promise`. `then` queues a microtask that runs after the script returns.
+//! `Promise`, and direct `eval`. `then` queues a microtask that runs after the
+//! script returns. `eval` parses and runs its string in this realm.
 //! Functions are ordinary objects. A syntax error is returned to the caller.
 
 #![no_std]
@@ -118,5 +119,5 @@ pub fn run_in(
         .map(|object| (object.name, object.id))
         .collect();
     let chunks = compile::program(&body, host_names, &pairs)?;
-    vm::execute(&chunks, host_names, host)
+    vm::execute(&chunks, host_names, &pairs, host)
 }

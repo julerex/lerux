@@ -376,6 +376,9 @@ impl Cx {
         if text == "Promise" {
             return self.emit(Instr::Promise);
         }
+        if text == "eval" {
+            return self.emit(Instr::Eval);
+        }
         if let Some(index) = self.hosts.iter().position(|name| name == text) {
             let index = u16::try_from(index).map_err(|_| Error::syntax())?;
             return self.emit(Instr::Host(index));
@@ -513,6 +516,7 @@ impl Cx {
             | Instr::Set(_)
             | Instr::Method(_, _)
             | Instr::Promise
+            | Instr::Eval
             | Instr::Return => return Err(Error::syntax()),
         }
         Ok(())

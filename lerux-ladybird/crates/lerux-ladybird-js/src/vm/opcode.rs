@@ -33,6 +33,8 @@ pub(crate) enum Instr {
     Method(u16, u8),
     /// Push the `Promise` constructor.
     Promise,
+    /// Push direct `eval`.
+    Eval,
     Return,
 }
 

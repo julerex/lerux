@@ -99,9 +99,12 @@ fn one_redirect_follows_a_path_and_a_second_is_not_taken() {
 }
 
 #[test]
-fn another_host_is_refused() {
-    assert!(Load::parse("https://example.com/fixture.html").is_err());
-    assert!(Load::parse("https://10.0.2.2:8443/fixture.html").is_err());
+fn another_host_is_a_name_the_resolver_must_answer() {
+    let load = Load::parse("https://example.com/fixture.html").expect("name");
+    assert_eq!(load.host(), "example.com");
+    assert_eq!(load.target(), "/fixture.html");
+    let address = Load::parse("https://10.0.2.2:8443/fixture.html").expect("address name");
+    assert_eq!(address.host(), "10.0.2.2");
 }
 
 #[test]

@@ -1,7 +1,6 @@
 //! One GET or POST built from an `https` URL whose host is [`TLS_NAME`].
 //!
-//! This milestone does not resolve a public name. A host other than
-//! [`TLS_NAME`] is refused. A POST body is
+//! The host is looked up by the request server. A POST body is
 //! `application/x-www-form-urlencoded` and the target keeps the URL query.
 
 use alloc::string::{String, ToString};
@@ -27,6 +26,7 @@ pub struct RequestError;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Load {
     port: u16,
+    host: String,
     target: String,
 }
 
@@ -35,22 +35,26 @@ impl Load {
     ///
     /// # Errors
     ///
-    /// Returns [`RequestError`] when `input` is not an `https` URL, the host
-    /// is not [`TLS_NAME`], or the request target contains a space, a carriage
-    /// return, or a line feed.
+    /// Returns [`RequestError`] when `input` is not an `https` URL, or the
+    /// request target contains a space, a carriage return, or a line feed.
+    /// A host the resolver does not answer fails later, when the request is sent.
     pub fn parse(input: &str) -> Result<Self, RequestError> {
         let url = Url::parse(input, None).map_err(|_| RequestError)?;
-        if url.host() != TLS_NAME {
-            return Err(RequestError);
-        }
         let target = url.request_target().to_string();
         if !target_ok(target.as_bytes()) {
             return Err(RequestError);
         }
         Ok(Self {
             port: url.port(),
+            host: url.host().to_string(),
             target,
         })
+    }
+
+    /// Host from the URL. The lookup and the Transport Layer Security name use it.
+    #[must_use]
+    pub fn host(&self) -> &str {
+        &self.host
     }
 
     /// Port stored on the URL, including an explicit `:8443`.

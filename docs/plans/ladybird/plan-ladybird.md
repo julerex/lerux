@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-02
 
-**Status:** Milestone 3 has landed. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
+**Status:** Milestone 4 has landed. [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) has landed through milestone 20. This file starts after that exit. Milestones run in order. Implement one milestone per pass, and only after the previous milestone's exit holds. Milestone 1 submits a POST form. Milestone 2 stores a cookie and sends it on the next request. Milestone 3 follows one redirect. Milestone 4 resolves the URL host through the Domain Name System. Milestone 5 opens a second tab. Milestone 6 delivers a mouse click. Milestone 7 scrolls the page. Milestone 8 lays out a flex row. Milestone 9 lays out a grid. Milestone 10 decodes a JPEG. Milestone 11 inserts `document.write` into the open parser. Milestone 12 runs a promise callback as a microtask. Milestone 13 evaluates a string with `eval`. Milestone 14 lets the worker fetch a document.
 
 **Goal:** Close the gaps [lerux-ladybird/PLAN.md](../../../lerux-ladybird/PLAN.md) leaves after milestone 20, in an order that can build on that image. The browser is still the one named in that file: Rust, `#![no_std]` plus `alloc`, modelled on Ladybird and rewritten in Rust, not a port of the Ladybird, Chromium, or WebKit C++ sources.
 
@@ -69,6 +69,8 @@ Out of scope: redirect loops, a `Location` whose host is looked up, `meta` refre
 **Ladybird:** `Services/LookupServer`. Name lookup stays inside `request_server` until a second client needs its own protection domain.
 
 **Exit:** A host test resolves `host` to `10.0.2.2` and rejects a name the helper does not answer. `just test-ladybird` loads `https://host:8443/fixture.html` with the address taken from that answer.
+
+**Status note:** The board sets `qemu.dns_one`. `request_server` queries `host` at `10.0.2.3` and connects to `10.0.2.2`. The boot fixture is that load. A name the helper does not answer does not paint. `ci` stays false.
 
 - The board sets `qemu.dns_one`. The helper is the one the browser image already uses: `host` is one A record for `10.0.2.2`, and any other name is an error. The guest sends the query to `10.0.2.3`.
 - `request_server` connects to the answered address. The Transport Layer Security name is the host from the URL. A URL whose host the helper does not answer sets the error state and does not paint the fixture.

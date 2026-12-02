@@ -266,3 +266,55 @@ fn empty_action_uses_the_current_url_and_encodes_a_space() {
         "https://host:8443/form.html?q=a+b"
     );
 }
+
+#[test]
+fn form_action_with_a_query_replaces_that_query() {
+    let mut page = Page::new();
+    let loaded = page.navigate(url("https://host:8443/form.html"), |_| {
+        Some(
+            "<title>form</title><form action=\"/sent?old=1\"><input name=q value=lerux><input type=submit></form>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    assert!(page.focus_tab());
+    assert!(page.activate(
+        |next| {
+            assert_eq!(next.path(), "/sent");
+            assert_eq!(next.query(), Some("q=lerux"));
+            assert!(next.fragment().is_none());
+            Some("<title>sent</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(
+        page.url().expect("url").to_string(),
+        "https://host:8443/sent?q=lerux"
+    );
+}
+
+#[test]
+fn form_action_with_a_fragment_keeps_the_fragment() {
+    let mut page = Page::new();
+    let loaded = page.navigate(url("https://host:8443/form.html#stay"), |_| {
+        Some(
+            "<title>form</title><form action=\"/sent#mark\"><input name=q value=lerux><input type=submit></form>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    assert!(page.focus_tab());
+    assert!(page.activate(
+        |next| {
+            assert_eq!(next.path(), "/sent");
+            assert_eq!(next.query(), Some("q=lerux"));
+            assert_eq!(next.fragment(), Some("mark"));
+            Some("<title>sent</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(
+        page.url().expect("url").to_string(),
+        "https://host:8443/sent?q=lerux#mark"
+    );
+}

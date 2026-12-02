@@ -7,7 +7,7 @@
 //! parent's content box. A `src` that does not parse, or a child fetch that
 //! returns no body, leaves that child unloaded. A nested frame is left unloaded.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
 use lerux_ladybird_gfx::{Bitmap, Color as BitmapColor, Rect, FRAME_BYTES};
 use lerux_ladybird_html::{Children, Document, Element, Node, Parent};
@@ -252,8 +252,7 @@ impl Page {
         };
         let query = form_query(&form);
         let action = form.action().unwrap_or("");
-        let reference = form_reference(action, &query);
-        let Ok(next) = Url::parse(&reference, Some(&base)) else {
+        let Some(next) = form_target(&base, action, &query) else {
             return false;
         };
         self.navigate_with(next, load, image)
@@ -383,17 +382,24 @@ fn encode_component(text: &str, out: &mut String) {
     }
 }
 
-fn form_reference(action: &str, query: &str) -> String {
+/// Resolve `action` against `base`, then replace the query with the submitted fields.
+///
+/// An action that already has a query does not keep those pairs. A fragment on
+/// the action, or on the current document when the action is empty, stays on
+/// the URL and is not part of the query.
+fn form_target(base: &Url, action: &str, query: &str) -> Option<Url> {
+    let resolved = Url::parse(action, Some(base)).ok()?;
     if query.is_empty() {
-        return String::from(action);
+        return Some(resolved);
     }
-    if action.is_empty() {
-        return format!("?{query}");
+    let mut reference = String::from(resolved.path());
+    reference.push('?');
+    reference.push_str(query);
+    if let Some(fragment) = resolved.fragment() {
+        reference.push('#');
+        reference.push_str(fragment);
     }
-    if action.contains('?') {
-        return format!("{action}&{query}");
-    }
-    format!("{action}?{query}")
+    Url::parse(&reference, Some(&resolved)).ok()
 }
 
 fn line_for(boxes: &[LayoutBox<'_, '_>], index: usize) -> Option<Rect> {

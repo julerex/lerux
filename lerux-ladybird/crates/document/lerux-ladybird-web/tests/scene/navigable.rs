@@ -410,6 +410,40 @@ fn a_blank_target_opens_the_second_tab_and_select_returns() {
 }
 
 #[test]
+fn a_press_and_release_inside_a_link_loads_it() {
+    let mut session = Session::new();
+    let loaded = session.navigate(url("https://host:8443/press.html"), |_| {
+        Some(
+            "<html><body><title>press</title><p><a href=\"/other.html\">x</a></p></body></html>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    let hit = session.element_at(10, 24).expect("glyph");
+    assert_ne!(session.element_at(0, 0), Some(hit));
+    assert!(!session.pointer(10, 24, true, unexpected_load, |_| None));
+    assert!(!session.pointer(0, 0, false, unexpected_load, |_| None));
+    assert_eq!(session.document().title_text(), "press");
+    assert!(!session.pointer(10, 24, true, unexpected_load, |_| None));
+    assert!(session.pointer(
+        10,
+        24,
+        false,
+        |next| {
+            assert_eq!(next.path(), "/other.html");
+            assert!(next.body.is_none());
+            Some("<title>other</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(session.document().title_text(), "other");
+}
+
+fn unexpected_load(next: lerux_ladybird_web::Fetch<'_>) -> Option<String> {
+    panic!("pointer must not fetch {}", next.path());
+}
+
+#[test]
 fn a_self_target_stays_on_the_open_tab() {
     let mut session = Session::new();
     let loaded = session.navigate(url("https://host:8443/tabs.html"), |_| {

@@ -259,7 +259,7 @@ fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &m
 
 /// `P` then `x y d` or `x y u` is one pointer sample in the 320 by 64 page.
 ///
-/// `d` is the press and `u` is the release. Printable bytes still edit the
+/// `d` is the press, `u` is the release, and `w` scrolls one step. Printable bytes still edit the
 /// address line while it is focused. The prefix is armed only while that line
 /// is not focused.
 fn take_pointer(byte: u8) -> bool {
@@ -278,7 +278,7 @@ fn take_pointer(byte: u8) -> bool {
             parse.buf[parse.len] = byte;
             parse.len += 1;
         }
-        byte == b'd' || byte == b'u' || parse.len == parse.buf.len()
+        byte == b'd' || byte == b'u' || byte == b'w' || parse.len == parse.buf.len()
     };
     if !ready {
         return true;
@@ -310,6 +310,7 @@ fn decode_pointer(buf: &[u8]) -> Option<[u8; 4]> {
     let down = match button {
         "d" => 1u8,
         "u" => 0,
+        "w" => 2,
         _ => return None,
     };
     let raw = x.to_le_bytes();

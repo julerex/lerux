@@ -41,6 +41,7 @@ fn input_is_empty_and_the_form_keeps_its_fields() {
     );
     let form = element(&document, "form");
     assert_eq!(form.action(), Some("/sent"));
+    assert!(form.method().is_none());
     let text = element(&document, "input");
     assert_eq!(text.control_name(), Some("q"));
     assert_eq!(text.control_value(), Some("a b"));

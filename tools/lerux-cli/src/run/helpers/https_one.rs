@@ -1,12 +1,14 @@
 //! One-shot HTTPS origin for the fetch, browser, agent, and program smokes
 //! (port 8443 by default).
 //!
-//! The matcher compares the raw request-target. The method is ignored. A query
-//! on an otherwise matching path is a 404: `GET /fixture.html?q=hi` does not
-//! serve `/fixture.html`. One connection carries one response, then
+//! The matcher compares the raw request-target. The method is ignored, except
+//! `POST /posted` which requires the body `q=x`. A query on an otherwise
+//! matching path is a 404: `GET /fixture.html?q=hi` does not serve
+//! `/fixture.html`. One connection carries one response, then
 //! `Connection: close`. Sixteen connections, then the helper stops. The Ladybird
-//! smoke uses six during boot, then the address, the link, the form, the
-//! form response, the WebAssembly page, and its module.
+//! smoke uses six during boot, then the link, the followed link, the GET form,
+//! the GET response, the POST form, the POST response, the WebAssembly page,
+//! its module, and the worker.
 //!
 //! `GET /` keeps the same `200 OK` body as [`crate::http_one`]. `GET /fixture.html`
 //! serves `support/payload/fixtures/browser/html/fixture.html`. `GET /paint.html` serves
@@ -16,8 +18,10 @@
 //! `support/payload/fixtures/browser/html/image.html`. `GET /script.html` serves
 //! `support/payload/fixtures/browser/script.html`. `GET /link.html` serves
 //! `support/payload/fixtures/browser/link.html`. `GET /form.html` serves
-//! `support/payload/fixtures/browser/form.html`. `GET /sent?q=x` serves
-//! `support/payload/fixtures/browser/sent.html`. `GET /grid.png` serves
+//! `support/payload/fixtures/browser/forms/form.html`. `GET /sent?q=x` serves
+//! `support/payload/fixtures/browser/forms/sent.html`. `GET /post.html` serves
+//! `support/payload/fixtures/browser/forms/post.html`. `POST /posted` with body
+//! `q=x` serves `support/payload/fixtures/browser/forms/posted.html`. `GET /grid.png` serves
 //! `support/payload/fixtures/browser/sample/grid.png`. `GET /smoke.lrw` serves
 //! `support/payload/fixtures/prog/smoke.lrw`. `GET /go` is a `302` whose `Location` is
 //! `/fixture.html` and whose body is empty. Desk pages (`desk.html`,
@@ -146,18 +150,87 @@ fn read_http_request(conn: &mut ServerConnection, request: &mut Vec<u8>) -> Resu
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
         Err(e) => return Err(e).context("plain read"),
     }
-    if request_headers_complete(request) {
-        let path = path_from_http_request(request);
-        let file_body = load_browser_path(path)?;
-        let body = http_response_for_path(path, &file_body);
+    if request_complete(request) {
+        let body = response_for_request(request)?;
         conn.writer().write_all(&body).context("http write")?;
         return Ok(true);
     }
     Ok(false)
 }
 
-fn request_headers_complete(buf: &[u8]) -> bool {
-    buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.windows(2).any(|w| w == b"\n\n")
+fn request_complete(buf: &[u8]) -> bool {
+    let Some(split) = header_split(buf) else {
+        return false;
+    };
+    let Some(len) = content_length(&buf[..split]) else {
+        return true;
+    };
+    len > 4096 || buf.len() >= split + len
+}
+
+fn header_split(buf: &[u8]) -> Option<usize> {
+    if let Some(pos) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
+        return Some(pos + 4);
+    }
+    buf.windows(2)
+        .position(|window| window == b"\n\n")
+        .map(|pos| pos + 2)
+}
+
+fn content_length(headers: &[u8]) -> Option<usize> {
+    const KEY: &[u8] = b"content-length:";
+    let start = headers
+        .windows(KEY.len())
+        .position(|window| window.eq_ignore_ascii_case(KEY))?;
+    let mut rest = &headers[start + KEY.len()..];
+    while rest.first().is_some_and(|byte| *byte == b' ') {
+        rest = &rest[1..];
+    }
+    let mut value = 0usize;
+    let mut saw = false;
+    for &byte in rest {
+        if !byte.is_ascii_digit() {
+            break;
+        }
+        saw = true;
+        value = value
+            .checked_mul(10)?
+            .checked_add(usize::from(byte - b'0'))?;
+    }
+    saw.then_some(value)
+}
+
+fn request_method(buf: &[u8]) -> &[u8] {
+    let line_end = buf
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .unwrap_or(buf.len());
+    let line = buf[..line_end]
+        .strip_suffix(b"\r")
+        .unwrap_or(&buf[..line_end]);
+    line.split(|&byte| byte == b' ').next().unwrap_or(b"")
+}
+
+fn entity(buf: &[u8]) -> &[u8] {
+    let Some(split) = header_split(buf) else {
+        return b"";
+    };
+    let len = content_length(&buf[..split]).unwrap_or(0);
+    let end = split.saturating_add(len).min(buf.len());
+    &buf[split..end]
+}
+
+fn response_for_request(request: &[u8]) -> Result<Vec<u8>> {
+    let path = path_from_http_request(request);
+    if request_method(request) == b"POST" && path == b"/posted" {
+        if entity(request) == b"q=x" {
+            let file = load_support_file("support/payload/fixtures/browser/forms/posted.html")?;
+            return Ok(length_prefixed(b"text/html; charset=utf-8", &file));
+        }
+        return Ok(NOT_FOUND.to_vec());
+    }
+    let file_body = load_browser_path(path)?;
+    Ok(http_response_for_path(path, &file_body))
 }
 
 fn path_from_http_request(buf: &[u8]) -> &[u8] {
@@ -183,6 +256,7 @@ fn http_response_for_path(path: &[u8], file_body: &[u8]) -> Vec<u8> {
         || path == b"/link.html"
         || path == b"/form.html"
         || path == b"/sent?q=x"
+        || path == b"/post.html"
         || path == b"/wasm.html"
         || path == b"/answer.wasm"
         || path == b"/worker.html"
@@ -220,8 +294,9 @@ fn load_browser_path(url_path: &[u8]) -> Result<Vec<u8>> {
         b"/image.html" => "support/payload/fixtures/browser/html/image.html",
         b"/script.html" => "support/payload/fixtures/browser/script.html",
         b"/link.html" => "support/payload/fixtures/browser/link.html",
-        b"/form.html" => "support/payload/fixtures/browser/form.html",
-        b"/sent?q=x" => "support/payload/fixtures/browser/sent.html",
+        b"/form.html" => "support/payload/fixtures/browser/forms/form.html",
+        b"/sent?q=x" => "support/payload/fixtures/browser/forms/sent.html",
+        b"/post.html" => "support/payload/fixtures/browser/forms/post.html",
         b"/wasm.html" => "support/payload/fixtures/browser/sample/wasm.html",
         b"/answer.wasm" => "support/payload/fixtures/browser/sample/answer.wasm",
         b"/worker.html" => "support/payload/fixtures/browser/sample/worker.html",
@@ -335,6 +410,27 @@ mod tests {
     }
 
     #[test]
+    fn post_with_the_form_body_returns_the_document() {
+        let raw = b"POST /posted HTTP/1.1\r\nHost: host\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 3\r\nConnection: close\r\n\r\nq=x";
+        let response = response_for_request(raw).expect("posted");
+        assert!(response.starts_with(b"HTTP/1.1 200"));
+        assert!(response
+            .windows(b"<title>posted</title>".len())
+            .any(|window| window == b"<title>posted</title>"));
+        let missing =
+            response_for_request(b"POST /posted HTTP/1.1\r\nContent-Length: 3\r\n\r\nq=y")
+                .expect("miss");
+        assert!(missing.starts_with(b"HTTP/1.1 404"));
+        assert!(!request_complete(
+            b"POST /posted HTTP/1.1\r\nContent-Length: 3\r\n"
+        ));
+        assert!(!request_complete(
+            b"POST /posted HTTP/1.1\r\nContent-Length: 3\r\n\r\n"
+        ));
+        assert!(request_complete(raw));
+    }
+
+    #[test]
     fn go_redirects_once_to_the_fixture() {
         let r = http_response_for_path(b"/go", b"unused");
         assert!(r.starts_with(b"HTTP/1.1 302"));
@@ -360,6 +456,7 @@ mod tests {
             b"/link.html",
             b"/form.html",
             b"/sent?q=x",
+            b"/post.html",
             b"/wasm.html",
             b"/answer.wasm",
             b"/worker.html",

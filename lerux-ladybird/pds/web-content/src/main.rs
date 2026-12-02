@@ -33,15 +33,15 @@ use lerux_ladybird_gfx::{
     WEB_CONTENT_WORKER_CHANNEL, WORKER_STATE_OK, WORKER_VADDR,
 };
 use lerux_ladybird_http::{
-    RequestPage, BODY_CAP, BODY_VADDR, REQUEST_STATE_ASK, REQUEST_STATE_OK, REQUEST_VADDR,
-    WEB_CONTENT_REQUEST_CHANNEL,
+    RequestPage, BODY_CAP, BODY_VADDR, REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK,
+    REQUEST_VADDR, WEB_CONTENT_REQUEST_CHANNEL,
 };
 use lerux_ladybird_image::{
     ImagePage, ENCODED_CAP, ENCODED_VADDR, IMAGE_STATE_ASK, IMAGE_STATE_OK, IMAGE_VADDR, PIXEL_CAP,
     PIXEL_VADDR, WEB_CONTENT_IMAGE_CHANNEL,
 };
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{run_dom_worker, MessageSlot, Page, Raster, Task, TaskQueue};
+use lerux_ladybird_web::{run_dom_worker, Fetch, MessageSlot, Page, Raster, Task, TaskQueue};
 
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
 const FRAMES_URL: &str = "https://host:8443/frames.html";
@@ -161,7 +161,7 @@ fn drain(page: &mut Page, queue: &mut TaskQueue) {
                 let base = page.url().cloned();
                 let mut load = |path: &str| {
                     let url = Url::parse(path, base.as_ref()).ok()?;
-                    fetch_bytes(&url)
+                    fetch_bytes(&url, None)
                 };
                 if run_dom_worker(page.document_mut(), &source, &mut load, &mut GuestWorker)
                     .is_err()
@@ -192,16 +192,26 @@ fn recv(channels: ChannelSet, index: usize) {
     }
 }
 
-fn fetch(url: &Url) -> Option<String> {
-    let bytes = fetch_bytes(url)?;
+fn fetch(request: Fetch<'_>) -> Option<String> {
+    let bytes = fetch_bytes(request.url, request.body)?;
     let text = core::str::from_utf8(&bytes).ok()?;
     Some(String::from(text))
 }
 
-fn fetch_bytes(url: &Url) -> Option<Vec<u8>> {
+fn fetch_bytes(url: &Url, body: Option<&str>) -> Option<Vec<u8>> {
     let text = url.to_string();
     let page = request_page();
-    if !page.set_url(text.as_bytes()) {
+    let stored = if let Some(body) = body {
+        page.set_post(text.as_bytes(), body.as_bytes())
+    } else {
+        page.set_url(text.as_bytes())
+    };
+    if !stored {
+        // A POST body that does not fit the page cap already stored the error
+        // state. Leave it there and do not notify, so nothing is sent.
+        if body.is_some() && page.state != REQUEST_STATE_ERR {
+            page.state = REQUEST_STATE_ERR;
+        }
         return None;
     }
     fence(Ordering::Release);
@@ -216,7 +226,7 @@ fn fetch_bytes(url: &Url) -> Option<Vec<u8>> {
 }
 
 fn load_image(url: &Url) -> Option<Raster> {
-    let bytes = fetch_bytes(url)?;
+    let bytes = fetch_bytes(url, None)?;
     if bytes.len() > ENCODED_CAP {
         return None;
     }

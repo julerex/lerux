@@ -1,6 +1,7 @@
 lerux-ladybird/crates/lerux-ladybird-gfx/src/control.rs
 lerux-ladybird/crates/lerux-ladybird-gfx/src/worker.rs
 lerux-ladybird/crates/net/lerux-ladybird-http/src/page.rs
+lerux-ladybird/pds/browser-ui/src/desk.rs
 lerux-ladybird/pds/browser-ui/src/gpu.rs
 lerux-ladybird/pds/browser-ui/src/main.rs
 lerux-ladybird/pds/image-decoder/src/main.rs

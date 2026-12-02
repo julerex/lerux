@@ -52,7 +52,7 @@ use sel4_microkit::{protection_domain, Channel};
 
 #[cfg(all(not(test), feature = "hardware"))]
 const IRQ: Channel = Channel::new(0);
-/// The I217 image assigns both IRQs before links, so the shell is channel 2
+/// The I217 image assigns both IRQs before links, so `browser_ui` is channel 2
 /// and the xHCI MSI is channel 1. Other images keep the desk template's ids.
 #[cfg(all(not(test), feature = "hardware", feature = "board-pc_z97_d3h_i217"))]
 const SHELL: Channel = Channel::new(2);

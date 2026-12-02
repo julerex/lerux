@@ -1,17 +1,22 @@
-//! Browser UI for `qemu_virt_aarch64_ladybird`.
+//! Browser UI for `qemu_virt_aarch64_ladybird` and `pc_z97_d3h_i217`.
 //!
 //! The worker waits for each paint from `web_content`, prints the title,
-//! copies the shared bitmap, and prints the sampled pixel. This domain does
-//! not parse HTML.
+//! copies the shared bitmap, and prints the sampled pixel. On the desk it
+//! copies that bitmap into the Intel framebuffer and reads keys from
+//! `console_driver`. This domain does not parse HTML.
 
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+mod desk;
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 mod gpu;
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+use core::mem::MaybeUninit;
 use core::{
     cell::UnsafeCell,
-    mem::MaybeUninit,
     sync::atomic::{fence, Ordering},
 };
 
@@ -22,23 +27,39 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, PixelLine, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, BROWSER_UI_KEY_CHANNEL,
-    BROWSER_UI_PAINT_CHANNEL, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER, CONTROL_STATE_PAINTED,
-    CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
+    Bitmap, ControlPage, PixelLine, BITMAP_VADDR, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
+    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
 };
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+use lerux_ladybird_gfx::{
+    BROWSER_UI_GPU_CHANNEL, BROWSER_UI_KEY_CHANNEL, BROWSER_UI_PAINT_CHANNEL,
+};
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 use lerux_sddf::{
     serial_cancel_consumer_signal, serial_client_config_t, serial_dequeue, serial_enqueue,
     serial_handle_from_connection, serial_image, serial_queue_handle_t,
     serial_request_consumer_signal, serial_require_consumer_signal, SDDF_SERIAL_MAGIC,
 };
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 const STACK_SIZE: usize = 0x4000;
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const TX_CH: usize = serial_image::CLIENT_TX_CHANNEL as usize;
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const RX_CH: usize = serial_image::CLIENT_RX_CHANNEL as usize;
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const GPU_CH: usize = BROWSER_UI_GPU_CHANNEL as usize;
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const PAINT_CH: usize = BROWSER_UI_PAINT_CHANNEL as usize;
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const KEY_CH: usize = BROWSER_UI_KEY_CHANNEL as usize;
+/// Paint is the second channel. The console byte channel is 0.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const PAINT_CH: usize = 1;
+/// Key command to `web_content`. Paint on this domain is 1.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const KEY_CH: usize = 2;
 
 #[repr(C, align(16))]
 struct Stack([u8; STACK_SIZE]);
@@ -52,12 +73,16 @@ static STACKS: Stacks = Stacks(UnsafeCell::new(
     [const { Stack([0; STACK_SIZE]) }; STACK_SLOTS],
 ));
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 struct TxCell(UnsafeCell<MaybeUninit<serial_queue_handle_t>>);
 
 // SAFETY: init writes this cell before the worker starts. The worker is the only caller afterwards.
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 unsafe impl Sync for TxCell {}
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 static TX: TxCell = TxCell(UnsafeCell::new(MaybeUninit::uninit()));
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 static RX: TxCell = TxCell(UnsafeCell::new(MaybeUninit::uninit()));
 
 struct Address {
@@ -106,6 +131,46 @@ struct HandlerImpl;
 
 #[protection_domain]
 fn init() -> HandlerImpl {
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    install_qemu();
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    desk::install();
+    // SAFETY: `STACKS` is exclusive to this init and the spawned worker.
+    let stacks = unsafe { &mut *STACKS.0.get() };
+    let ptrs = core::array::from_fn(|index| stacks[index].0.as_mut_ptr());
+    // SAFETY: the static stacks outlive the protection domain and do not overlap.
+    unsafe { microkit_cothread_init(STACK_SIZE, &ptrs) };
+    let handle = microkit_cothread_spawn(worker, core::ptr::null_mut());
+    assert_ne!(handle, NULL_HANDLE, "worker cothread slot is free");
+    microkit_cothread_yield();
+    HandlerImpl
+}
+
+impl Handler for HandlerImpl {
+    type Error = Infallible;
+
+    fn notified(&mut self, channels: ChannelSet) -> Result<(), Self::Error> {
+        #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+        {
+            recv(channels, TX_CH);
+            recv(channels, GPU_CH);
+            recv(channels, KEY_CH);
+            if channels.contains(Channel::new(PAINT_CH)) || channels.contains(Channel::new(RX_CH)) {
+                microkit_cothread_recv_ntfn(PAINT_CH);
+            }
+        }
+        #[cfg(feature = "board-pc_z97_d3h_i217")]
+        if channels.contains(Channel::new(desk::CONSOLE_CH))
+            || channels.contains(Channel::new(PAINT_CH))
+        {
+            microkit_cothread_recv_ntfn(PAINT_CH);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+fn install_qemu() {
     // SAFETY: the build script wrote a `serial_client_config_t`.
     let config =
         unsafe { serial_image::serial_config_from_bytes::<serial_client_config_t>(CONFIG) };
@@ -122,37 +187,16 @@ fn init() -> HandlerImpl {
     );
     install_serial(&config);
     gpu::install();
-    // SAFETY: `STACKS` is exclusive to this init and the spawned worker.
-    let stacks = unsafe { &mut *STACKS.0.get() };
-    let ptrs = core::array::from_fn(|index| stacks[index].0.as_mut_ptr());
-    // SAFETY: the static stacks outlive the protection domain and do not overlap.
-    unsafe { microkit_cothread_init(STACK_SIZE, &ptrs) };
-    let handle = microkit_cothread_spawn(worker, core::ptr::null_mut());
-    assert_ne!(handle, NULL_HANDLE, "worker cothread slot is free");
-    microkit_cothread_yield();
-    HandlerImpl
 }
 
-impl Handler for HandlerImpl {
-    type Error = Infallible;
-
-    fn notified(&mut self, channels: ChannelSet) -> Result<(), Self::Error> {
-        recv(channels, TX_CH);
-        recv(channels, GPU_CH);
-        recv(channels, KEY_CH);
-        if channels.contains(Channel::new(PAINT_CH)) || channels.contains(Channel::new(RX_CH)) {
-            microkit_cothread_recv_ntfn(PAINT_CH);
-        }
-        Ok(())
-    }
-}
-
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn recv(channels: ChannelSet, index: usize) {
     if channels.contains(Channel::new(index)) {
         microkit_cothread_recv_ntfn(index);
     }
 }
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn install_serial(config: &serial_client_config_t) {
     // SAFETY: the system description maps this client's transmit queue.
     let tx = unsafe { serial_handle_from_connection(&config.tx) };
@@ -162,6 +206,8 @@ fn install_serial(config: &serial_client_config_t) {
 }
 
 extern "C" fn worker() {
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    redraw();
     loop {
         microkit_cothread_wait_on_channel(PAINT_CH);
         fence(Ordering::Acquire);
@@ -169,6 +215,7 @@ extern "C" fn worker() {
         while let Some(byte) = try_rx() {
             on_key(byte);
         }
+        #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
         arm_rx();
     }
 }
@@ -197,7 +244,10 @@ fn show_paint() {
     };
     let tabs = control_page().tab_count();
     let active = control_page().tab_active();
-    if gpu::present(&address[..address_len], tabs, active).is_err() {
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    present_frame(&address[..address_len], tabs, active);
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    if present_frame(&address[..address_len], tabs, active).is_err() {
         return;
     }
     if let Some(line) = pixel {
@@ -220,6 +270,31 @@ fn on_key(byte: u8) {
     if let Some(byte) = key {
         submit(CMD_KEY, &[byte]);
     }
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    redraw();
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn redraw() {
+    let mut address = [0u8; CMD_CAP];
+    let len = {
+        let line = address_line();
+        let len = line.len.min(CMD_CAP);
+        address[..len].copy_from_slice(&line.bytes[..len]);
+        len
+    };
+    desk::present(&address[..len]);
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn present_frame(address: &[u8], tabs: u32, active: u32) {
+    let _ = (tabs, active);
+    desk::present(address);
+}
+
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+fn present_frame(address: &[u8], tabs: u32, active: u32) -> Result<(), ()> {
+    gpu::present(address, tabs, active)
 }
 
 fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
@@ -357,21 +432,30 @@ fn address_line() -> &'static mut Address {
     unsafe { &mut *ADDRESS.0.get() }
 }
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn rx() -> &'static serial_queue_handle_t {
     // SAFETY: `install_serial` wrote this cell before the worker was spawned.
     unsafe { (*RX.0.get()).assume_init_ref() }
 }
 
 fn try_rx() -> Option<u8> {
-    let mut byte = 0;
-    // SAFETY: `rx` is this client's mapped receive queue. This worker consumes it.
-    if unsafe { serial_dequeue(rx(), &mut byte) } == 0 {
-        Some(byte)
-    } else {
-        None
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    {
+        desk::try_key()
+    }
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    {
+        let mut byte = 0;
+        // SAFETY: `rx` is this client's mapped receive queue. This worker consumes it.
+        if unsafe { serial_dequeue(rx(), &mut byte) } == 0 {
+            Some(byte)
+        } else {
+            None
+        }
     }
 }
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn arm_rx() {
     // SAFETY: `rx` is this client's mapped receive queue.
     if unsafe { serial_require_consumer_signal(rx()) } {
@@ -429,20 +513,28 @@ fn control_page() -> &'static mut ControlPage {
     unsafe { &mut *(CONTROL_VADDR as *mut ControlPage) }
 }
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn tx() -> &'static serial_queue_handle_t {
     // SAFETY: `install_serial` wrote this cell before the worker was spawned.
     unsafe { (*TX.0.get()).assume_init_ref() }
 }
 
 fn emit(bytes: &[u8]) {
-    let queue = tx();
-    for &byte in bytes {
-        // SAFETY: `queue` is this client's mapped transmit queue. This worker produces it.
-        while unsafe { serial_enqueue(queue, byte) } != 0 {
-            unsafe { serial_request_consumer_signal(queue) };
-            Channel::new(TX_CH).notify();
-            microkit_cothread_wait_on_channel(TX_CH);
-        }
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    {
+        let _ = bytes;
     }
-    Channel::new(TX_CH).notify();
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    {
+        let queue = tx();
+        for &byte in bytes {
+            // SAFETY: `queue` is this client's mapped transmit queue. This worker produces it.
+            while unsafe { serial_enqueue(queue, byte) } != 0 {
+                unsafe { serial_request_consumer_signal(queue) };
+                Channel::new(TX_CH).notify();
+                microkit_cothread_wait_on_channel(TX_CH);
+            }
+        }
+        Channel::new(TX_CH).notify();
+    }
 }

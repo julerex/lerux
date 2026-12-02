@@ -176,7 +176,7 @@ pub(crate) fn pd_crate_dir(root: &Path, name: &str) -> Option<PathBuf> {
         }
         None
     }
-    walk(&root.join("userspace/pds"), name)
+    walk(&root.join("userspace/pds"), name).or_else(|| walk(&root.join("lerux-ladybird/pds"), name))
 }
 
 /// True when `crate_name` declares a `board-<board>` cargo feature, meaning

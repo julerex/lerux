@@ -105,6 +105,31 @@ fn flex_row_places_two_items_in_source_order() {
 }
 
 #[test]
+fn grid_places_two_columns_in_source_order() {
+    let html = "<div class=grid><div class=a>a</div><div class=b>b</div><div class=c>c</div></div>";
+    let author = ".grid { display: grid; grid-template-columns: 2 } .a, .b, .c { display: block }";
+    let document = Document::parse(html);
+    let sheet = StyleSheet::parse(author).expect("author sheet");
+    let styled = StyledDocument::new(&document, &sheet);
+    let tree = styled.layout();
+    let [LayoutBox::Block(grid)] = tree.children() else {
+        panic!("grid, got {:?}", tree.children());
+    };
+    let [LayoutBox::Block(first), LayoutBox::Block(second), LayoutBox::Block(third)] =
+        grid.children()
+    else {
+        panic!("three items, got {:?}", grid.children());
+    };
+    assert_eq!(first.rect().y, second.rect().y);
+    assert_eq!(second.rect().x, first.rect().x + first.rect().width);
+    assert_eq!(first.rect().width, second.rect().width);
+    assert!(third.rect().y > first.rect().y);
+    assert_eq!(third.rect().x, first.rect().x);
+    assert_eq!(line_text(first.children()), "a");
+    assert_eq!(line_text(second.children()), "b");
+}
+
+#[test]
 fn flex_container_uses_auto_and_author_width() {
     assert_flex_width(
         ".row { display: flex } .a { display: block } .b { display: block }",

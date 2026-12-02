@@ -13,7 +13,9 @@
 //! block. The block keeps its computed style for paint.
 //!
 //! `display: flex` is one row in source order, with no wrap. A flex item that
-//! is a block lays out its own children as a block. Floats, grid, tables, and
+//! is a block lays out its own children as a block. `display: grid` places
+//! items in source order, one cell each, across the column count named by
+//! `grid-template-columns`. Rows grow to those items. Floats, tables, and
 //! absolute positioning are out of scope.
 
 use alloc::vec::Vec;
@@ -261,7 +263,7 @@ fn push_element<'s, 'd>(
 ) {
     match element.style().display() {
         Display::None => {}
-        Display::Block | Display::Flex => pieces.push(Piece::Block(element)),
+        Display::Block | Display::Flex | Display::Grid => pieces.push(Piece::Block(element)),
         Display::Inline => {
             let index = element.element().index();
             let link = if element.element().name() == "a" && element.element().href().is_some() {
@@ -427,6 +429,9 @@ fn layout_block<'s, 'd>(
     if element.style().display() == Display::Flex {
         return layout_flex(element, border_x, border_y, containing_width, images);
     }
+    if element.style().display() == Display::Grid {
+        return layout_grid(element, border_x, border_y, containing_width, images);
+    }
     if element.element().name() == "img" {
         let (width, height) = image_size(images, element.element().index());
         return BlockBox {
@@ -499,6 +504,101 @@ fn layout_flex<'s, 'd>(
         ),
         children,
     }
+}
+
+fn layout_grid<'s, 'd>(
+    element: &'s StyledElement<'d>,
+    border_x: i32,
+    border_y: i32,
+    containing_width: i32,
+    images: &[(usize, i32, i32)],
+) -> BlockBox<'s, 'd> {
+    let padding = padding_px(element.style().padding());
+    let content = content_width(element.style(), containing_width);
+    let columns = grid_columns(element.style().columns());
+    let column_width = content / i32::try_from(columns).unwrap_or(1);
+    let items = grid_items(element);
+    let heights = grid_heights(&items, column_width, images);
+    let (children, bottom) = place_grid(
+        &items,
+        &heights,
+        columns,
+        column_width,
+        border_x + padding.left,
+        border_y + padding.top,
+        images,
+    );
+    BlockBox {
+        element: element.element(),
+        style: element.style(),
+        rect: Rect::new(
+            border_x,
+            border_y,
+            content + padding.left + padding.right,
+            bottom - border_y + padding.bottom,
+        ),
+        children,
+    }
+}
+
+fn grid_columns(count: u32) -> usize {
+    usize::try_from(count.max(1)).unwrap_or(1)
+}
+
+fn grid_items<'s, 'd>(element: &'s StyledElement<'d>) -> Vec<&'s StyledElement<'d>> {
+    let mut items = Vec::new();
+    for node in element.children() {
+        let StyledNode::Element(item) = node else {
+            continue;
+        };
+        if item.style().display() == Display::None {
+            continue;
+        }
+        items.push(item);
+    }
+    items
+}
+
+fn grid_heights(
+    items: &[&StyledElement<'_>],
+    column_width: i32,
+    images: &[(usize, i32, i32)],
+) -> Vec<i32> {
+    items
+        .iter()
+        .map(|item| layout_block(item, 0, 0, column_width, images).rect().height)
+        .collect()
+}
+
+fn place_grid<'s, 'd>(
+    items: &[&'s StyledElement<'d>],
+    heights: &[i32],
+    columns: usize,
+    column_width: i32,
+    origin_x: i32,
+    origin_y: i32,
+    images: &[(usize, i32, i32)],
+) -> (Vec<LayoutBox<'s, 'd>>, i32) {
+    let mut children = Vec::new();
+    let mut y = origin_y;
+    let mut start = 0;
+    while start < items.len() {
+        let end = (start + columns).min(items.len());
+        let row_height = heights[start..end].iter().copied().max().unwrap_or(0);
+        for (column, item) in items[start..end].iter().enumerate() {
+            let x = origin_x + i32::try_from(column).unwrap_or(0) * column_width;
+            children.push(LayoutBox::Block(layout_block(
+                item,
+                x,
+                y,
+                column_width,
+                images,
+            )));
+        }
+        y += row_height;
+        start = end;
+    }
+    (children, y)
 }
 
 fn layout_shrink<'s, 'd>(

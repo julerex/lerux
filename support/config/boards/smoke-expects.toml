@@ -244,6 +244,7 @@ script = [
   { send = "\u001bhttps://host:8443/tall.html\r", expect = "title tall" },
   { send = "\tP0 0 w", expect = "pixel ff0000ff" },
   { send = "\u001bhttps://host:8443/flex.html\r", expect = "pixel 0000ffff" },
+  { send = "\u001bhttps://host:8443/grid.html\r", expect = "pixel 00ff00ff" },
 ]
 
 [boards.qemu_virt_riscv64_browser_sddf]

@@ -22,19 +22,23 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, PixelLine, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, BROWSER_UI_PAINT_CHANNEL,
-    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
+    Bitmap, ControlPage, PixelLine, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, BROWSER_UI_KEY_CHANNEL,
+    BROWSER_UI_PAINT_CHANNEL, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CONTROL_STATE_PAINTED, CONTROL_VADDR,
+    FRAME_BYTES, TITLE_CAP,
 };
 use lerux_sddf::{
-    serial_client_config_t, serial_enqueue, serial_handle_from_connection, serial_image,
-    serial_queue_handle_t, serial_request_consumer_signal, SDDF_SERIAL_MAGIC,
+    serial_cancel_consumer_signal, serial_client_config_t, serial_dequeue, serial_enqueue,
+    serial_handle_from_connection, serial_image, serial_queue_handle_t,
+    serial_request_consumer_signal, serial_require_consumer_signal, SDDF_SERIAL_MAGIC,
 };
 
 const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 const STACK_SIZE: usize = 0x4000;
 const TX_CH: usize = serial_image::CLIENT_TX_CHANNEL as usize;
+const RX_CH: usize = serial_image::CLIENT_RX_CHANNEL as usize;
 const GPU_CH: usize = BROWSER_UI_GPU_CHANNEL as usize;
 const PAINT_CH: usize = BROWSER_UI_PAINT_CHANNEL as usize;
+const KEY_CH: usize = BROWSER_UI_KEY_CHANNEL as usize;
 
 #[repr(C, align(16))]
 struct Stack([u8; STACK_SIZE]);
@@ -54,6 +58,25 @@ struct TxCell(UnsafeCell<MaybeUninit<serial_queue_handle_t>>);
 unsafe impl Sync for TxCell {}
 
 static TX: TxCell = TxCell(UnsafeCell::new(MaybeUninit::uninit()));
+static RX: TxCell = TxCell(UnsafeCell::new(MaybeUninit::uninit()));
+
+struct Address {
+    bytes: [u8; CMD_CAP],
+    len: usize,
+    focused: bool,
+}
+
+struct AddressCell(UnsafeCell<Address>);
+
+// SAFETY: the worker is the only user after init.
+unsafe impl Sync for AddressCell {}
+
+static ADDRESS: AddressCell = AddressCell(UnsafeCell::new(Address {
+    bytes: [0; CMD_CAP],
+    len: 0,
+    focused: true,
+}));
+static SEEN_PAINT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 struct Title {
     bytes: [u8; TITLE_CAP],
@@ -97,7 +120,10 @@ impl Handler for HandlerImpl {
     fn notified(&mut self, channels: ChannelSet) -> Result<(), Self::Error> {
         recv(channels, TX_CH);
         recv(channels, GPU_CH);
-        recv(channels, PAINT_CH);
+        recv(channels, KEY_CH);
+        if channels.contains(Channel::new(PAINT_CH)) || channels.contains(Channel::new(RX_CH)) {
+            microkit_cothread_recv_ntfn(PAINT_CH);
+        }
         Ok(())
     }
 }
@@ -111,29 +137,125 @@ fn recv(channels: ChannelSet, index: usize) {
 fn install_serial(config: &serial_client_config_t) {
     // SAFETY: the system description maps this client's transmit queue.
     let tx = unsafe { serial_handle_from_connection(&config.tx) };
+    let rx = unsafe { serial_handle_from_connection(&config.rx) };
     unsafe { (*TX.0.get()).write(tx) };
+    unsafe { (*RX.0.get()).write(rx) };
 }
 
 extern "C" fn worker() {
     loop {
         microkit_cothread_wait_on_channel(PAINT_CH);
         fence(Ordering::Acquire);
-        let Some(title) = painted_title() else {
-            continue;
-        };
-        let pixel = sampled_line();
-        if control_page().script_error() {
-            emit(b"script err\n");
+        show_paint();
+        while let Some(byte) = try_rx() {
+            on_key(byte);
         }
-        say_title(&title);
-        if gpu::present().is_err() {
-            return;
-        }
-        if let Some(line) = pixel {
-            emit(line.as_bytes());
-        }
-        Channel::new(PAINT_CH).notify();
+        arm_rx();
     }
+}
+
+fn show_paint() {
+    let generation = control_page().paint_gen;
+    if generation == SEEN_PAINT.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(title) = painted_title() else {
+        return;
+    };
+    SEEN_PAINT.store(generation, Ordering::Relaxed);
+    let pixel = sampled_line();
+    if control_page().script_error() {
+        emit(b"script err\n");
+    }
+    say_title(&title);
+    let mut address = [0u8; CMD_CAP];
+    let address_len = {
+        let line = address_line();
+        let n = line.len.min(CMD_CAP);
+        address[..n].copy_from_slice(&line.bytes[..n]);
+        n
+    };
+    if gpu::present(&address[..address_len]).is_err() {
+        return;
+    }
+    if let Some(line) = pixel {
+        emit(line.as_bytes());
+    }
+    Channel::new(PAINT_CH).notify();
+}
+
+fn on_key(byte: u8) {
+    let mut navigate = [0u8; CMD_CAP];
+    let mut navigate_len = 0;
+    let mut key = None;
+    {
+        let line = address_line();
+        if line.focused {
+            match byte {
+                b'\r' | b'\n' if line.len > 0 => {
+                    navigate_len = line.len.min(CMD_CAP);
+                    navigate[..navigate_len].copy_from_slice(&line.bytes[..navigate_len]);
+                }
+                0x7f | 0x08 if line.len > 0 => {
+                    line.len -= 1;
+                }
+                b'\t' => {
+                    line.focused = false;
+                    key = Some(b'\t');
+                }
+                byte if (0x20..0x7f).contains(&byte) && line.len < CMD_CAP => {
+                    line.bytes[line.len] = byte;
+                    line.len += 1;
+                }
+                _ => {}
+            }
+        } else {
+            key = Some(byte);
+        }
+    }
+    if navigate_len > 0 {
+        submit(CMD_NAVIGATE, &navigate[..navigate_len]);
+    }
+    if let Some(byte) = key {
+        submit(CMD_KEY, &[byte]);
+    }
+}
+
+fn address_line() -> &'static mut Address {
+    // SAFETY: the worker is the only user.
+    unsafe { &mut *ADDRESS.0.get() }
+}
+
+fn rx() -> &'static serial_queue_handle_t {
+    // SAFETY: `install_serial` wrote this cell before the worker was spawned.
+    unsafe { (*RX.0.get()).assume_init_ref() }
+}
+
+fn try_rx() -> Option<u8> {
+    let mut byte = 0;
+    // SAFETY: `rx` is this client's mapped receive queue. This worker consumes it.
+    if unsafe { serial_dequeue(rx(), &mut byte) } == 0 {
+        Some(byte)
+    } else {
+        None
+    }
+}
+
+fn arm_rx() {
+    // SAFETY: `rx` is this client's mapped receive queue.
+    if unsafe { serial_require_consumer_signal(rx()) } {
+        unsafe { serial_cancel_consumer_signal(rx()) };
+        Channel::new(RX_CH).notify();
+    }
+}
+
+fn submit(cmd: u32, bytes: &[u8]) {
+    let page = control_page();
+    page.set_command(cmd, bytes);
+    fence(Ordering::Release);
+    Channel::new(KEY_CH).notify();
+    fence(Ordering::Acquire);
+    show_paint();
 }
 
 fn painted_title() -> Option<Title> {

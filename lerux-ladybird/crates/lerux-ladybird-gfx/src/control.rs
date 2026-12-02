@@ -39,6 +39,22 @@ pub const BROWSER_UI_GPU_CHANNEL: u8 = 2;
 /// Paint notification on `browser_ui`.
 pub const BROWSER_UI_PAINT_CHANNEL: u8 = 3;
 
+/// Key and address command on `web_content`. Paint is 0, the request is 1, and the image is 2.
+pub const WEB_CONTENT_KEY_CHANNEL: u8 = 3;
+
+/// Key and address command on `browser_ui`. Transmit is 0, receive is 1, graphics is 2, and paint is 3.
+pub const BROWSER_UI_KEY_CHANNEL: u8 = 4;
+
+/// No command is waiting.
+pub const CMD_NONE: u32 = 0;
+/// Replace the navigable with the command bytes, a URL.
+pub const CMD_NAVIGATE: u32 = 1;
+/// One key for the page. The command bytes are that single byte.
+pub const CMD_KEY: u32 = 2;
+
+/// Command bytes. A URL or one key.
+pub const CMD_CAP: usize = 128;
+
 const _: () = assert!(CONTROL_REGION_SIZE == 0x1000);
 const _: () = assert!(CONTROL_VADDR + 0x1000 == BITMAP_VADDR);
 
@@ -51,13 +67,17 @@ pub struct ControlPage {
     pub title: [u8; TITLE_CAP],
     /// Non-zero when a classic script failed. The document is still painted.
     pub script_err: u32,
+    /// [`CMD_NONE`], [`CMD_NAVIGATE`], or [`CMD_KEY`].
+    pub cmd: u32,
+    pub cmd_len: u32,
+    pub cmd_bytes: [u8; CMD_CAP],
+    /// Increments each time `web_content` publishes a paint.
+    pub paint_gen: u32,
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
 const _: () = assert!(align_of::<ControlPage>() <= 8);
-const _: () = assert!(
-    size_of::<ControlPage>() == size_of::<u32>() + size_of::<u32>() + TITLE_CAP + size_of::<u32>()
-);
+const _: () = assert!(size_of::<ControlPage>() == 6 * size_of::<u32>() + TITLE_CAP + CMD_CAP);
 
 /// A zeroed control page. Padding stays zero.
 #[must_use]
@@ -88,6 +108,27 @@ impl ControlPage {
     #[must_use]
     pub const fn script_error(self) -> bool {
         self.script_err != 0
+    }
+
+    /// Store a command. Bytes past [`CMD_CAP`] are dropped.
+    pub fn set_command(&mut self, cmd: u32, bytes: &[u8]) {
+        let n = bytes.len().min(CMD_CAP);
+        self.cmd_bytes[..n].copy_from_slice(&bytes[..n]);
+        self.cmd_bytes[n..].fill(0);
+        self.cmd_len = u32::try_from(n).unwrap_or(0);
+        self.cmd = cmd;
+    }
+
+    /// The command bytes [`Self::cmd_len`] names.
+    #[must_use]
+    pub fn command_bytes(&self) -> &[u8] {
+        let len = usize::try_from(self.cmd_len).unwrap_or(CMD_CAP);
+        &self.cmd_bytes[..len.min(CMD_CAP)]
+    }
+
+    /// Next paint generation. Wraps.
+    pub fn bump_paint(&mut self) {
+        self.paint_gen = self.paint_gen.wrapping_add(1);
     }
 
     /// The title bytes `title_len` names, clamped to the buffer.

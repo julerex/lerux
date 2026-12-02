@@ -223,6 +223,11 @@ script = [
 [boards.qemu_virt_aarch64_ladybird]
 expects = ["title lerux", "pixel 000000ff", "pixel ff0000ff", "pixel 05c809ff", "title scripted"]
 timeout_secs = 180
+script_timeout_secs = 180
+script = [
+  { send = "https://host:8443/link.html\r", expect = "title link" },
+  { send = "\t\r", expect = "title child" },
+]
 
 [boards.qemu_virt_riscv64_browser_sddf]
 expects = ["1 browser"]

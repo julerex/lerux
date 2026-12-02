@@ -217,7 +217,7 @@ mod tests {
             assert!(!xml.contains(absent), "{absent}");
         }
         assert_eq!(xml.matches("<protection_domain ").count(), 13);
-        assert_eq!(xml.matches("<channel>").count(), 14);
+        assert_eq!(xml.matches("<channel>").count(), 15);
         assert!(!xml.contains("pp="));
         assert!(!xml.contains("name=\"blk_"));
     }
@@ -292,6 +292,8 @@ mod tests {
             ("request_server", REQUEST_NET_TX_CHANNEL),
             ("web_content", WEB_CONTENT_IMAGE_CHANNEL),
             ("image_decoder", IMAGE_DECODER_CHANNEL),
+            ("web_content", lerux_ladybird_gfx::WEB_CONTENT_KEY_CHANNEL),
+            ("browser_ui", lerux_ladybird_gfx::BROWSER_UI_KEY_CHANNEL),
         ] {
             assert!(
                 xml.contains(&format!("<end pd=\"{pd}\" id=\"{id}\" />")),
@@ -300,7 +302,15 @@ mod tests {
         }
     }
 
+    fn assert_client_data_size(xml: &str) {
+        assert!(xml.contains(&format!(
+            "name=\"gpu_client_data\" size=\"{}\"",
+            hex_group(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD)
+        )));
+    }
+
     fn assert_graphics_regions(xml: &str) {
+        assert_client_data_size(xml);
         for (region, addr) in [
             ("gpu_driver_events", gpu_image::GPU_DRIVER_EVENTS_VADDR),
             ("gpu_driver_req", gpu_image::GPU_DRIVER_REQ_VADDR),

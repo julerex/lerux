@@ -26,6 +26,18 @@ pub const FRAME_HEIGHT: u32 = 64;
 /// Byte length of the shared bitmap region. Stride is `FRAME_WIDTH * 4`.
 pub const FRAME_BYTES: usize = 320 * 64 * 4;
 
+/// Address line above the page. Sixteen rows, the scanout minimum.
+pub const ADDRESS_ROWS: u32 = 16;
+
+/// Page height plus the address line.
+pub const SCANOUT_HEIGHT: u32 = FRAME_HEIGHT + ADDRESS_ROWS;
+
+/// Bytes of the address line. `320 * 16 * 4`.
+pub const ADDRESS_BYTES: usize = 320 * 16 * 4;
+
+/// Graphics client buffer for the page and the address line.
+pub const SCANOUT_BYTES: usize = FRAME_BYTES + ADDRESS_BYTES;
+
 /// Serial spelling of one sampled pixel. Fifteen bytes: `pixel `, eight
 /// lowercase hex digits, and a newline.
 pub const PIXEL_LINE_LEN: usize = 15;
@@ -976,6 +988,8 @@ impl Color {
 
 const _: () = assert!(FRAME_BYTES == 320 * 64 * 4);
 const _: () = assert!(FRAME_BYTES.is_multiple_of(0x1000));
+const _: () = assert!(SCANOUT_BYTES == 0x1_9000);
+const _: () = assert!(SCANOUT_BYTES == FRAME_BYTES + ADDRESS_BYTES);
 
 /// A rectangle in pixel coordinates. A non-positive size covers nothing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

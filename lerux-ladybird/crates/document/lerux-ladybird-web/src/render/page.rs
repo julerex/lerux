@@ -32,6 +32,7 @@ pub struct Page {
     scroll: i32,
     child: Option<Document>,
     images: Vec<(usize, Raster)>,
+    focus: Option<usize>,
 }
 
 impl Page {
@@ -48,6 +49,7 @@ impl Page {
             scroll: 0,
             child: None,
             images: Vec::new(),
+            focus: None,
         }
     }
 
@@ -119,19 +121,69 @@ impl Page {
             ChildLoad::Present(child) => Some(child),
         };
         self.images = images;
+        self.focus = None;
         true
     }
 
-    /// Resolve `href` against the current URL and [`Self::navigate`].
+    /// Move focus to the next link, wrapping to the first.
+    pub fn focus_tab(&mut self) -> bool {
+        let links = self.links();
+        if links.is_empty() {
+            self.focus = None;
+            return false;
+        }
+        let next = self.focus.and_then(|current| {
+            links
+                .iter()
+                .position(|(index, _)| *index == current)
+                .map(|pos| (pos + 1) % links.len())
+        });
+        let next = next.unwrap_or(0);
+        self.focus = Some(links[next].0);
+        true
+    }
+
+    /// Activate the focused link when hit testing returns that link.
+    ///
+    /// `image` loads each top-level `img` in the destination, the same way
+    /// [`Self::navigate_with`] does for an address-bar load.
+    pub fn activate(
+        &mut self,
+        load: impl FnMut(&Url) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        let Some(index) = self.focus else {
+            return false;
+        };
+        let Some(href) = self
+            .links()
+            .into_iter()
+            .find(|(id, _)| *id == index)
+            .map(|(_, href)| href)
+        else {
+            return false;
+        };
+        if !self.hit_is_link(index) {
+            return false;
+        }
+        self.follow(&href, load, image)
+    }
+
+    /// Resolve `href` against the current URL and [`Self::navigate_with`].
     #[must_use]
-    pub fn follow(&mut self, href: &str, load: impl FnMut(&Url) -> Option<String>) -> bool {
+    pub fn follow(
+        &mut self,
+        href: &str,
+        load: impl FnMut(&Url) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
         let Some(base) = self.url.clone() else {
             return false;
         };
         let Ok(next) = Url::parse(href, Some(&base)) else {
             return false;
         };
-        self.navigate(next, load)
+        self.navigate_with(next, load, image)
     }
 
     /// Paint the top-level document, then the child inside the iframe box.
@@ -166,6 +218,65 @@ impl Page {
         let sizes = image_sizes(&self.images);
         element_top(&styled.layout_with(&sizes), id).unwrap_or(0)
     }
+
+    fn links(&self) -> Vec<(usize, String)> {
+        let mut links = Vec::new();
+        collect_links(self.document.children(), &mut links);
+        links
+    }
+
+    fn hit_is_link(&self, index: usize) -> bool {
+        let Ok(sheet) = StyleSheet::parse("") else {
+            return false;
+        };
+        let styled = StyledDocument::new(&self.document, &sheet);
+        let layout = styled.layout();
+        let Some(rect) = line_for(layout.children(), index) else {
+            return false;
+        };
+        let paintables = layout.paintables();
+        let Some(crate::painting::Hit::Text(text)) = paintables.hit_test(rect.x, rect.y) else {
+            return false;
+        };
+        text.element_index() == Some(index)
+    }
+}
+
+fn collect_links(nodes: Children<'_>, links: &mut Vec<(usize, String)>) {
+    for node in nodes {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        if element.name() == "a"
+            && let Some(href) = element.href()
+        {
+            links.push((element.index(), String::from(href)));
+        }
+        collect_links(element.children(), links);
+    }
+}
+
+fn line_for(boxes: &[LayoutBox<'_, '_>], index: usize) -> Option<Rect> {
+    for layout in boxes {
+        match layout {
+            LayoutBox::Line(line) => {
+                if line.element() == Some(index) {
+                    return Some(line.rect());
+                }
+            }
+            LayoutBox::Block(block) => {
+                if let Some(rect) = line_for(block.children(), index) {
+                    return Some(rect);
+                }
+            }
+            LayoutBox::Anonymous(anonymous) => {
+                if let Some(rect) = line_for(anonymous.children(), index) {
+                    return Some(rect);
+                }
+            }
+        }
+    }
+    None
 }
 
 enum ChildLoad {

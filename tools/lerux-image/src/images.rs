@@ -1545,6 +1545,16 @@ fn net_copy(qos: Option<Qos>) -> Domain {
     )
 }
 
+fn ladybird_gpu_regions() -> Vec<Region> {
+    let mut regions = gpu_regions();
+    for region in &mut regions {
+        if region.name == "gpu_client_data" {
+            region.size = gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD;
+        }
+    }
+    regions
+}
+
 fn ladybird_image(arch: Arch) -> Image {
     let serial = serial_attachment(arch);
     Image {
@@ -1552,7 +1562,7 @@ fn ladybird_image(arch: Arch) -> Image {
             serial.regions,
             virtio_regions(false, true, true),
             net_regions(false),
-            gpu_regions(),
+            ladybird_gpu_regions(),
             ladybird_shared_regions(),
         ],
         domains: ladybird_domains(serial.slots, serial.irq, arch),
@@ -1673,6 +1683,7 @@ fn ladybird_links() -> Vec<Link> {
         ("net_copy", "request_server", 11),
         ("net_virt_tx", "request_server", 12),
         ("web_content", "image_decoder", 13),
+        ("browser_ui", "web_content", 14),
     ])
 }
 

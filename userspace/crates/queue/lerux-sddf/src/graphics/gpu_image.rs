@@ -20,6 +20,9 @@ pub const GPU_REGION_SIZE: u64 = 0x1000;
 /// Client pixel region at [`GPU_CLIENT_DATA_VADDR`]. Equals `PaintedPage::BYTES` (`81920`).
 pub const GPU_CLIENT_DATA_SIZE: u64 = 0x1_4000;
 
+/// Ladybird scanout. The 320 by 64 page plus 16 address rows (`0x1_4000 + 0x5000`).
+pub const GPU_CLIENT_DATA_SIZE_LADYBIRD: u64 = 0x1_9000;
+
 /// Virtio ring direct-memory-access region for the graphics driver.
 pub const GPU_DRIVER_DMA_SIZE: u64 = 0x200_000;
 

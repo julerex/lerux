@@ -410,6 +410,113 @@ fn a_blank_target_opens_the_second_tab_and_select_returns() {
 }
 
 #[test]
+fn a_press_and_release_inside_a_link_loads_it() {
+    let mut session = Session::new();
+    let loaded = session.navigate(url("https://host:8443/press.html"), |_| {
+        Some(
+            "<html><body><title>press</title><p><a href=\"/other.html\">x</a></p></body></html>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    let hit = session.element_at(10, 24).expect("glyph");
+    assert_ne!(session.element_at(0, 0), Some(hit));
+    assert!(!session.pointer(10, 24, true, unexpected_load, |_| None));
+    assert!(!session.pointer(0, 0, false, unexpected_load, |_| None));
+    assert_eq!(session.document().title_text(), "press");
+    assert!(!session.pointer(10, 24, true, unexpected_load, |_| None));
+    assert!(session.pointer(
+        10,
+        24,
+        false,
+        |next| {
+            assert_eq!(next.path(), "/other.html");
+            assert!(next.body.is_none());
+            Some("<title>other</title><p>x</p>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(session.document().title_text(), "other");
+}
+
+#[test]
+fn a_release_after_navigation_does_not_use_the_old_press() {
+    let mut session = Session::new();
+    let loaded = session.navigate(url("https://host:8443/press.html"), |_| {
+        Some(
+            "<html><body><title>press</title><p><a href=\"/other.html\">x</a></p></body></html>"
+                .into(),
+        )
+    });
+    assert!(loaded);
+    assert!(!session.pointer(10, 24, true, unexpected_load, |_| None));
+    let replaced = session.navigate(url("https://host:8443/next.html"), |_| {
+        Some(
+            "<html><body><title>next</title><p><a href=\"/gone.html\">x</a></p></body></html>"
+                .into(),
+        )
+    });
+    assert!(replaced);
+    assert!(!session.pointer(
+        10,
+        24,
+        false,
+        |next| {
+            panic!("release after navigation fetched {}", next.path());
+        },
+        |_| None,
+    ));
+    assert_eq!(session.document().title_text(), "next");
+}
+
+#[test]
+fn element_at_uses_the_image_height() {
+    let tall = element_under(16, 10, 40);
+    let flat = element_under(0, 10, 40);
+    assert!(tall.is_some());
+    assert_ne!(tall, flat);
+}
+
+#[test]
+fn element_at_follows_the_scroll_offset() {
+    let mut page = Page::new();
+    let html = "<html><body><p>top</p><p id=mark>later</p></body></html>";
+    let loaded = page.navigate(url("https://host:8443/page.html"), |_| Some(html.into()));
+    assert!(loaded);
+    let before = page.element_at(8, 0);
+    let scrolled = page.navigate(url("https://host:8443/page.html#mark"), |_| None);
+    assert!(scrolled);
+    assert!(page.scroll() > 0);
+    assert_ne!(page.element_at(8, 0), before);
+}
+
+fn element_under(height: i32, x: i32, y: i32) -> Option<usize> {
+    let mut page = Page::new();
+    let html =
+        "<html><body><img src=\"/grid.png\"><p><a href=\"/other.html\">x</a></p></body></html>";
+    let loaded = page.navigate_with(
+        url("https://host:8443/page.html"),
+        |_| Some(html.into()),
+        |_| Some(raster(height)),
+    );
+    assert!(loaded);
+    page.element_at(x, y)
+}
+
+fn raster(height: i32) -> lerux_ladybird_web::Raster {
+    let rows = usize::try_from(height).expect("height");
+    lerux_ladybird_web::Raster {
+        width: 4,
+        height,
+        pixels: vec![0; rows * 16],
+    }
+}
+
+fn unexpected_load(next: lerux_ladybird_web::Fetch<'_>) -> Option<String> {
+    panic!("pointer must not fetch {}", next.path());
+}
+
+#[test]
 fn a_self_target_stays_on_the_open_tab() {
     let mut session = Session::new();
     let loaded = session.navigate(url("https://host:8443/tabs.html"), |_| {

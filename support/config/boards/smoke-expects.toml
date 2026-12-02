@@ -239,6 +239,8 @@ script = [
   { send = "\u001bhttps://host:8443/tabs.html\r", expect = "title home" },
   { send = "\t\r", expect = "title other" },
   { send = "]", expect = "title home" },
+  { send = "\u001bhttps://host:8443/press.html\r", expect = "title press" },
+  { send = "\tP10 24 dP10 24 u", expect = "title other" },
 ]
 
 [boards.qemu_virt_riscv64_browser_sddf]

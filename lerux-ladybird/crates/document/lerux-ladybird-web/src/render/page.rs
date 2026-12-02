@@ -55,6 +55,7 @@ pub struct Page {
     child: Option<Document>,
     images: Vec<(usize, Raster)>,
     focus: Option<usize>,
+    pressed: Option<usize>,
 }
 
 impl Page {
@@ -72,6 +73,7 @@ impl Page {
             child: None,
             images: Vec::new(),
             focus: None,
+            pressed: None,
         }
     }
 
@@ -164,6 +166,7 @@ impl Page {
         };
         self.images = images;
         self.focus = None;
+        self.pressed = None;
         true
     }
 
@@ -316,6 +319,25 @@ impl Page {
         self.navigate_request(next, None, load, image)
     }
 
+    /// Front-most element under `(x, y)` in the 320 by 64 page.
+    #[must_use]
+    pub fn element_at(&self, x: i32, y: i32) -> Option<usize> {
+        let Ok(sheet) = StyleSheet::parse("") else {
+            return None;
+        };
+        let styled = StyledDocument::new(&self.document, &sheet);
+        let sizes = image_sizes(&self.images);
+        match styled
+            .layout_with(&sizes)
+            .paintables()
+            .hit_test(x, y.wrapping_add(self.scroll))
+        {
+            Some(crate::painting::Hit::Text(text)) => text.element_index(),
+            Some(crate::painting::Hit::Box(block)) => block.element().map(Element::index),
+            None => None,
+        }
+    }
+
     fn hit_is_link(&self, index: usize) -> bool {
         let Ok(sheet) = StyleSheet::parse("") else {
             return false;
@@ -442,6 +464,38 @@ impl Session {
 
     pub fn paint(&self, bitmap: &mut Bitmap<'_>) {
         self.active_ref().paint(bitmap);
+    }
+
+    /// Element under `(x, y)` on the active tab.
+    #[must_use]
+    pub fn element_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.active_ref().element_at(x, y)
+    }
+
+    /// Press records the element. Release on that same element activates it.
+    ///
+    /// A release on a different element leaves the document where it is.
+    pub fn pointer(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        if down {
+            self.active_page().pressed = self.element_at(x, y);
+            return false;
+        }
+        let pressed = self.active_page().pressed.take();
+        let Some(pressed) = pressed else {
+            return false;
+        };
+        if self.element_at(x, y) != Some(pressed) {
+            return false;
+        }
+        self.active_page().focus = Some(pressed);
+        self.activate(load, image)
     }
 
     fn open_blank(

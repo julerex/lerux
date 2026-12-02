@@ -28,9 +28,9 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_KEY, CMD_NAVIGATE, CONTROL_STATE_PAINTED,
-    CONTROL_VADDR, FRAME_BYTES, WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL,
-    WEB_CONTENT_WORKER_CHANNEL, WORKER_STATE_OK, WORKER_VADDR,
+    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
+    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, WEB_CONTENT_KEY_CHANNEL,
+    WEB_CONTENT_PAINT_CHANNEL, WEB_CONTENT_WORKER_CHANNEL, WORKER_STATE_OK, WORKER_VADDR,
 };
 use lerux_ladybird_http::{
     RequestPage, BODY_CAP, BODY_VADDR, REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK,
@@ -120,33 +120,62 @@ fn on_command(session: &mut Session, queue: &mut TaskQueue) {
         (cmd, bytes)
     };
     if cmd == CMD_NAVIGATE {
-        let Ok(text) = core::str::from_utf8(&bytes) else {
-            return;
-        };
-        if prepare(session, text) {
-            queue.enqueue(session.document());
-            drain(session, queue);
-        }
+        on_navigate(session, queue, &bytes);
+        return;
+    }
+    if cmd == CMD_POINTER {
+        on_pointer(session, queue, &bytes);
         return;
     }
     if cmd == CMD_KEY {
-        let Some(&byte) = bytes.first() else {
-            return;
-        };
-        if byte == b']' {
-            if session.select_other() {
-                paint_current(session, false);
-            }
-            return;
+        on_key_byte(session, queue, &bytes);
+    }
+}
+
+fn on_navigate(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
+    let Ok(text) = core::str::from_utf8(bytes) else {
+        return;
+    };
+    if prepare(session, text) {
+        queue.enqueue(session.document());
+        drain(session, queue);
+    }
+}
+
+fn on_pointer(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
+    let Some(sample) = pointer_sample(bytes) else {
+        return;
+    };
+    if session.pointer(sample.0, sample.1, sample.2, fetch, load_image) {
+        queue.enqueue(session.document());
+        drain(session, queue);
+    }
+}
+
+fn pointer_sample(bytes: &[u8]) -> Option<(i32, i32, bool)> {
+    let bytes: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
+    let x = i32::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+    let y = i32::from(bytes[2]);
+    Some((x, y, bytes[3] != 0))
+}
+
+fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
+    let Some(&byte) = bytes.first() else {
+        return;
+    };
+    if byte == b']' {
+        if session.select_other() {
+            paint_current(session, false);
         }
-        if byte == b'\t' {
-            session.focus_tab();
-            return;
-        }
-        if (byte == b'\r' || byte == b'\n') && session.activate(fetch, load_image) {
-            queue.enqueue(session.document());
-            drain(session, queue);
-        }
+        return;
+    }
+    if byte == b'\t' {
+        session.focus_tab();
+        return;
+    }
+    if (byte == b'\r' || byte == b'\n') && session.activate(fetch, load_image) {
+        queue.enqueue(session.document());
+        drain(session, queue);
     }
 }
 

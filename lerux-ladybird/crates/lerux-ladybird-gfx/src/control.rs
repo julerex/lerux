@@ -51,6 +51,8 @@ pub const CMD_NONE: u32 = 0;
 pub const CMD_NAVIGATE: u32 = 1;
 /// One key for the page. The command bytes are that single byte.
 pub const CMD_KEY: u32 = 2;
+/// One pointer sample. The bytes are x as a little-endian `u16`, y, and a button.
+pub const CMD_POINTER: u32 = 3;
 
 /// Command bytes. A URL or one key.
 pub const CMD_CAP: usize = 128;
@@ -67,7 +69,7 @@ pub struct ControlPage {
     pub title: [u8; TITLE_CAP],
     /// Non-zero when a classic script failed. The document is still painted.
     pub script_err: u32,
-    /// [`CMD_NONE`], [`CMD_NAVIGATE`], or [`CMD_KEY`].
+    /// [`CMD_NONE`], [`CMD_NAVIGATE`], [`CMD_KEY`], or [`CMD_POINTER`].
     pub cmd: u32,
     pub cmd_len: u32,
     pub cmd_bytes: [u8; CMD_CAP],

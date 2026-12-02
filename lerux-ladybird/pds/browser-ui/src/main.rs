@@ -23,8 +23,8 @@ use lerux_cothread::{
 };
 use lerux_ladybird_gfx::{
     Bitmap, ControlPage, PixelLine, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, BROWSER_UI_KEY_CHANNEL,
-    BROWSER_UI_PAINT_CHANNEL, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CONTROL_STATE_PAINTED, CONTROL_VADDR,
-    FRAME_BYTES, TITLE_CAP,
+    BROWSER_UI_PAINT_CHANNEL, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER, CONTROL_STATE_PAINTED,
+    CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
 };
 use lerux_sddf::{
     serial_cancel_consumer_signal, serial_client_config_t, serial_dequeue, serial_enqueue,
@@ -77,6 +77,25 @@ static ADDRESS: AddressCell = AddressCell(UnsafeCell::new(Address {
     focused: true,
 }));
 static SEEN_PAINT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+const POINTER_CAP: usize = 16;
+
+struct PointerParse {
+    on: bool,
+    buf: [u8; POINTER_CAP],
+    len: usize,
+}
+
+struct PointerCell(UnsafeCell<PointerParse>);
+
+// SAFETY: the worker is the only user after init.
+unsafe impl Sync for PointerCell {}
+
+static POINTER: PointerCell = PointerCell(UnsafeCell::new(PointerParse {
+    on: false,
+    buf: [0; POINTER_CAP],
+    len: 0,
+}));
 
 struct Title {
     bytes: [u8; TITLE_CAP],
@@ -188,47 +207,132 @@ fn show_paint() {
 }
 
 fn on_key(byte: u8) {
+    if take_pointer(byte) {
+        return;
+    }
     let mut navigate = [0u8; CMD_CAP];
     let mut navigate_len = 0;
     let mut key = None;
-    {
-        let line = address_line();
-        if line.focused {
-            match byte {
-                0x1b => {
-                    line.len = 0;
-                    line.focused = true;
-                }
-                b'\r' | b'\n' if line.len > 0 => {
-                    navigate_len = line.len.min(CMD_CAP);
-                    navigate[..navigate_len].copy_from_slice(&line.bytes[..navigate_len]);
-                }
-                0x7f | 0x08 if line.len > 0 => {
-                    line.len -= 1;
-                }
-                b'\t' => {
-                    line.focused = false;
-                    key = Some(b'\t');
-                }
-                byte if (0x20..0x7f).contains(&byte) && line.len < CMD_CAP => {
-                    line.bytes[line.len] = byte;
-                    line.len += 1;
-                }
-                _ => {}
-            }
-        } else if byte == 0x1b {
-            line.len = 0;
-            line.focused = true;
-        } else {
-            key = Some(byte);
-        }
-    }
+    edit_address(byte, &mut navigate, &mut navigate_len, &mut key);
     if navigate_len > 0 {
         submit(CMD_NAVIGATE, &navigate[..navigate_len]);
     }
     if let Some(byte) = key {
         submit(CMD_KEY, &[byte]);
     }
+}
+
+fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
+    let line = address_line();
+    if line.focused {
+        match byte {
+            0x1b => {
+                line.len = 0;
+                line.focused = true;
+            }
+            b'\r' | b'\n' if line.len > 0 => {
+                *navigate_len = line.len.min(navigate.len());
+                navigate[..*navigate_len].copy_from_slice(&line.bytes[..*navigate_len]);
+            }
+            0x7f | 0x08 if line.len > 0 => {
+                line.len -= 1;
+            }
+            b'\t' => {
+                line.focused = false;
+                *key = Some(b'\t');
+            }
+            byte if (0x20..0x7f).contains(&byte) && line.len < CMD_CAP => {
+                line.bytes[line.len] = byte;
+                line.len += 1;
+            }
+            _ => {}
+        }
+        return;
+    }
+    if byte == 0x1b {
+        line.len = 0;
+        line.focused = true;
+        return;
+    }
+    *key = Some(byte);
+}
+
+/// `P` then `x y d` or `x y u` is one pointer sample in the 320 by 64 page.
+///
+/// `d` is the press and `u` is the release. Printable bytes still edit the
+/// address line while it is focused. The prefix is armed only while that line
+/// is not focused.
+fn take_pointer(byte: u8) -> bool {
+    if !pointer_parse().on {
+        if address_line().focused || byte != b'P' {
+            return false;
+        }
+        let parse = pointer_parse();
+        parse.on = true;
+        parse.len = 0;
+        return true;
+    }
+    let ready = {
+        let parse = pointer_parse();
+        if parse.len < parse.buf.len() {
+            parse.buf[parse.len] = byte;
+            parse.len += 1;
+        }
+        byte == b'd' || byte == b'u' || parse.len == parse.buf.len()
+    };
+    if !ready {
+        return true;
+    }
+    let mut buf = [0u8; POINTER_CAP];
+    let len = {
+        let parse = pointer_parse();
+        let len = parse.len.min(buf.len());
+        buf[..len].copy_from_slice(&parse.buf[..len]);
+        parse.on = false;
+        parse.len = 0;
+        len
+    };
+    if let Some(frame) = decode_pointer(&buf[..len]) {
+        submit(CMD_POINTER, &frame);
+    }
+    true
+}
+
+fn decode_pointer(buf: &[u8]) -> Option<[u8; 4]> {
+    let text = core::str::from_utf8(buf).ok()?;
+    let mut parts = text.split(' ');
+    let x = decimal(parts.next()?)?;
+    let y = decimal(parts.next()?)?;
+    let button = parts.next()?;
+    if parts.next().is_some() || x > 319 || y > 63 {
+        return None;
+    }
+    let down = match button {
+        "d" => 1u8,
+        "u" => 0,
+        _ => return None,
+    };
+    let raw = x.to_le_bytes();
+    Some([raw[0], raw[1], u8::try_from(y).unwrap_or(0), down])
+}
+
+fn decimal(text: &str) -> Option<u16> {
+    if text.is_empty() || text.len() > 3 {
+        return None;
+    }
+    let mut value = 0u16;
+    for byte in text.bytes() {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(u16::from(byte - b'0'))?;
+    }
+    Some(value)
+}
+
+fn pointer_parse() -> &'static mut PointerParse {
+    // SAFETY: the worker is the only user.
+    unsafe { &mut *POINTER.0.get() }
 }
 
 fn adopt_location() {

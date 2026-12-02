@@ -23,6 +23,7 @@ lerux is a Rust-on-seL4 project. The kernel comes from upstream seL4; lerux owns
 | [plan-qemu.md](plans/core/plan-qemu.md) | Phases 61–70 living checklist (QEMU-only workstation deepening; done) |
 | [plan-interactive.md](plans/core/plan-interactive.md) | Phases 71–80 record: QEMU interactive surface. Milestone 17 stays and did not remove those domains. JavaScript and WebAssembly are approved |
 | [../lerux-ladybird/PLAN.md](../lerux-ladybird/PLAN.md) | Browser modelled on Ladybird and rewritten in Rust, not a port of Ladybird, Chromium, or WebKit C++. Milestone 17 of this file is Forms and stays |
+| [plan-ladybird.md](plans/ladybird/plan-ladybird.md) | Gaps after that plan's milestone 20: POST, cookies, redirects, public Domain Name System, tabs, a mouse, scroll, flex, grid, JPEG, `document.write`, promises, `eval`, and a worker that fetches. The Ladybird board stays outside the continuous-integration job list |
 | [desk-browser.md](hardware/boards/desk-browser.md) | Secondary Z97 desk page: one public page, from the typed address to the motherboard HDMI port. The Acer Swift X is the metal target being driven |
 | [plan-qip.md](plans/radio/plan-qip.md) | Investigation: QIP component contracts and whether a host belongs in lerux. No decision yet. |
 | [bluechip.md](guide/overview/bluechip.md) | Investigation: emulating the Anduril BlueChip laptop (Snapdragon X), the lerux port gap, and a QEMU proxy board. No decision yet. |

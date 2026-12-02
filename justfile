@@ -164,14 +164,16 @@ qemu-x86-64: disk-img
 
 alias qemu-x86 := qemu-x86-64
 
-# Bare `just test` boots the browser image and its start menu.
+# Bare `just test` boots the Ladybird image.
+# `just test-browser-sddf` is the browser and maths menu.
+# `just test-ladybird` is this same image.
 # A board with a disk rebuilds support/disk.img before QEMU, so a stale
 # local format cannot fail mkdir with "already exists".
 # `BOARD=... just test` still smokes that board. `just build` keeps the hello default.
 test:
     #!/usr/bin/env bash
     set -euo pipefail
-    board="${BOARD:-qemu_virt_aarch64_browser_sddf}"
+    board="${BOARD:-qemu_virt_aarch64_ladybird}"
     export BOARD="$board"
     just image
     {{lerux}} test --board "$board" --build-dir {{build_dir}} --config {{config}}

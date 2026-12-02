@@ -45,7 +45,7 @@ Smoke test:
 just test
 ```
 
-`just test` with no `BOARD` boots `qemu_virt_aarch64_browser_sddf` and waits at the menu, `1 browser` or `2 maths`. `just qemu` leaves that menu running. Quit with `Ctrl-A x`. The smoke matrix and `just test-all` are in [`docs/guide/ops/ci.md`](docs/guide/ops/ci.md).
+`just test` with no `BOARD` boots `qemu_virt_aarch64_ladybird`. `just test-browser-sddf` is the browser and maths menu on `qemu_virt_aarch64_browser_sddf`, `1 browser` or `2 maths`. `just test-ladybird` is the same image as bare `just test`. `just qemu` leaves that menu running. Quit with `Ctrl-A x`. The smoke matrix and `just test-all` are in [`docs/guide/ops/ci.md`](docs/guide/ops/ci.md).
 
 ## Documentation
 

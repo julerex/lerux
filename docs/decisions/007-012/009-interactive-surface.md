@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (Phase 71; phases 72–80 done). Milestone 17 stays in [`plan-lionsos.md`](../../plans/core/plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers this record names. Those stay in the desk-browser spec and [`../../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md). The current browser command is `just test-browser-sddf`. JavaScript and WebAssembly are approved.
+Accepted (Phase 71; phases 72–80 done). Milestone 17 stays in [`plan-lionsos.md`](../../plans/core/plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers this record names. Those stay in the desk-browser spec and [`../../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md). The shell browser command is `just test-browser-sddf`. Bare `just test` boots `qemu_virt_aarch64_ladybird`. JavaScript and WebAssembly are approved.
 
 ## Date
 

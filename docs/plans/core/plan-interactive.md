@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-10 (phases 71–80 done)
 
-**Status:** This page is the phase record for phases 71–80. Milestone 17 stays in [`plan-lionsos.md`](plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers the browser specs still name. Those stay in [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md), including that plan's milestone 17 (Forms). New work does not add postcard types. The current browser command is `just test-browser-sddf`. JavaScript and WebAssembly are approved.
+**Status:** This page is the phase record for phases 71–80. Milestone 17 stays in [`plan-lionsos.md`](plan-lionsos.md). It removed the postcard guest model (`lerux-interface-types`, `LERUXFS`, postcard `SerialClient` and `NetRequest`). It did not remove the Ladybird-shaped domains or the postcard servers the browser specs still name. Those stay in [`desk-browser.md`](../../hardware/boards/desk-browser.md) and [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md), including that plan's milestone 17 (Forms). New work does not add postcard types. The shell browser command is `just test-browser-sddf`. Bare `just test` boots `qemu_virt_aarch64_ladybird`. JavaScript and WebAssembly are approved.
 
 Related: [`plan.md`](plan.md) (roadmap 1–82), [`plan-qemu.md`](plan-qemu.md) (phases 61–70, done), [`plan-arch.md`](plan-arch.md) (phases 50–60 + Physical RPi4 lab), [`plan-au-ts.md`](../radio/plan-au-ts.md) (sDDF inspiration), [`context.md`](../../guide/overview/context.md), [ADR-009](../../decisions/007-012/009-interactive-surface.md).
 

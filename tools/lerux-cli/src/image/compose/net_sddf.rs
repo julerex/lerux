@@ -22,12 +22,7 @@ pub fn write_configs(dir: &Path, board: &str) -> Result<()> {
     bind(dir, "sddf-net-virt-rx", "net_virt_rx_config.bin")?;
     bind(dir, "sddf-net-copy", "net_copy_config.bin")?;
     if board == "pc_z97_d3h_i217" {
-        bind_with(
-            dir,
-            "sddf-shell",
-            &["net-client", "board-pc_z97_d3h_i217"],
-            "shell_config.bin",
-        )?;
+        bind(dir, "sddf-request-server", "request_server_config.bin")?;
     } else {
         bind(dir, "sddf-net-client", "net_client_config.bin")?;
     }

@@ -7,11 +7,21 @@ license = "MIT"
 [lints]
 workspace = true
 
+[features]
+board-pc_z97_d3h_i217 = [
+    "dep:embedded-hal-nb",
+    "dep:lerux-desk",
+    "dep:sel4-microkit-driver-adapters",
+]
+
 [dependencies]
+embedded-hal-nb = { workspace = true, optional = true }
 lerux-cothread = { path = "../../../userspace/crates/queue/lerux-cothread" }
+lerux-desk = { path = "../../../userspace/crates/desk/lerux-desk", optional = true }
 lerux-ladybird-gfx = { path = "../../crates/lerux-ladybird-gfx" }
 lerux-sddf = { path = "../../../userspace/crates/queue/lerux-sddf" }
 sel4-microkit = { workspace = true }
+sel4-microkit-driver-adapters = { workspace = true, optional = true }
 
 [build-dependencies]
 lerux-image = { path = "../../../tools/lerux-image" }

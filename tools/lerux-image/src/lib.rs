@@ -501,42 +501,116 @@ mod tests {
             .expect("render")
             .expect("i217 image");
         assert_i217_driver_image(&xml);
-        assert_i217_shell_channels(&xml);
+        assert_i217_browser_programs(&xml);
+        assert_i217_browser_maps(&xml);
+        assert_i217_ui_ids(&xml);
+        assert_i217_net_ids(&xml);
         assert_i217_ping_maps(&xml);
         assert_i217_board_entry();
+        let ladybird = render_board("qemu_virt_aarch64_ladybird")
+            .expect("render")
+            .expect("ladybird image");
+        assert!(ladybird.contains("sddf-gpu-driver.elf"));
+        assert!(ladybird.contains("sddf-net-driver.elf"));
+        assert!(!ladybird.contains("sddf-e1000e-driver.elf"));
+        assert!(!ladybird.contains("phys_addr=\"0xd0000000\""));
     }
 
-    fn assert_i217_shell_channels(xml: &str) {
+    fn assert_i217_browser_programs(xml: &str) {
         assert!(xml.contains(
             "<protection_domain name=\"console_driver\" priority=\"5\" stack_size=\"0x10_000\">"
         ));
-        assert!(xml.contains("sddf-shell.elf"));
+        assert!(xml.contains("sddf-browser-ui.elf"));
+        assert!(xml.contains("sddf-web-content.elf"));
+        assert!(xml.contains("sddf-request-server.elf"));
+        assert!(xml.contains("sddf-image-decoder.elf"));
         assert!(xml.contains("console-driver.elf"));
+        assert!(!xml.contains("sddf-shell.elf"));
+        assert!(!xml.contains("sddf-gpu-driver.elf"));
+        assert!(!xml.contains("sddf-gpu-virt.elf"));
+        assert!(!xml.contains("sddf-web-worker.elf"));
+        assert!(!xml.contains("virtio"));
+    }
+
+    fn assert_i217_browser_maps(xml: &str) {
         assert!(xml.contains(
             "<memory_region name=\"framebuffer\" size=\"0x1_000_000\" phys_addr=\"0xd0000000\" />"
         ));
         assert!(xml.contains(
             "<memory_region name=\"mode_record\" size=\"0x1_000\" phys_addr=\"0x1fe0000\" />"
         ));
+        assert!(xml.contains("name=\"ladybird_bitmap\""));
+        assert!(xml.contains("name=\"ladybird_control\""));
         assert!(xml.contains(
             "<map mr=\"framebuffer\" vaddr=\"0x40_000_000\" perms=\"rw\" cached=\"false\" setvar_vaddr=\"fb_vaddr\" />"
         ));
         assert!(xml.contains(
             "<map mr=\"mode_record\" vaddr=\"0x3f_ff0_000\" perms=\"rw\" cached=\"false\" setvar_vaddr=\"mode_record_vaddr\" />"
         ));
+        let ui = pd_block(xml, "browser_ui");
+        assert!(ui.contains("mr=\"framebuffer\""));
+        assert!(ui.contains("mr=\"ladybird_bitmap\""));
+        assert!(!ui.contains("gpu_client"));
+        assert!(!ui.contains("e1000e_regs"));
+        let request = pd_block(xml, "request_server");
+        assert!(request.contains("mr=\"net_rx_client_free\""));
+        assert!(!request.contains("e1000e_regs"));
+    }
+
+    fn assert_i217_ui_ids(xml: &str) {
         assert!(xml.contains("pci_ioport_id"));
         assert!(!xml.contains("pci_net_config_ioport"));
         assert!(xml.contains(
             "<irq pin=\"1\" vector=\"49\" id=\"0\" trigger=\"edge\" polarity=\"high\" />"
         ));
         assert!(xml.contains("pcidev=\"00:14.0\""));
-        assert_eq!(channel_end_id(xml, "console_driver", "shell", "shell"), 0);
         assert_eq!(
-            channel_end_id(xml, "console_driver", "shell", "console_driver"),
+            channel_end_id(xml, "console_driver", "browser_ui", "browser_ui"),
+            0
+        );
+        assert_eq!(
+            channel_end_id(xml, "console_driver", "browser_ui", "console_driver"),
             2
         );
-        assert_eq!(channel_end_id(xml, "net_copy", "shell", "shell"), 1);
-        assert_eq!(channel_end_id(xml, "net_virt_tx", "shell", "shell"), 2);
+        assert!(xml.contains("<end pd=\"browser_ui\" id=\"0\" pp=\"true\" />"));
+        assert_eq!(
+            channel_end_id(xml, "web_content", "browser_ui", "web_content"),
+            0
+        );
+        assert_eq!(
+            channel_end_id(xml, "web_content", "browser_ui", "browser_ui"),
+            1
+        );
+        assert!(xml.contains(
+            "        <end pd=\"browser_ui\" id=\"2\" />\n        <end pd=\"web_content\" id=\"3\" />\n"
+        ));
+    }
+
+    fn assert_i217_net_ids(xml: &str) {
+        assert_eq!(
+            channel_end_id(xml, "web_content", "request_server", "request_server"),
+            0
+        );
+        assert_eq!(
+            channel_end_id(xml, "web_content", "request_server", "web_content"),
+            1
+        );
+        assert_eq!(
+            channel_end_id(xml, "net_copy", "request_server", "request_server"),
+            lerux_ladybird_http::REQUEST_NET_RX_CHANNEL
+        );
+        assert_eq!(
+            channel_end_id(xml, "net_virt_tx", "request_server", "request_server"),
+            lerux_ladybird_http::REQUEST_NET_TX_CHANNEL
+        );
+        assert_eq!(
+            channel_end_id(xml, "web_content", "image_decoder", "image_decoder"),
+            0
+        );
+        assert_eq!(
+            channel_end_id(xml, "web_content", "image_decoder", "web_content"),
+            2
+        );
         assert_eq!(
             channel_end_id(xml, "net_driver", "console_driver", "net_driver"),
             3
@@ -548,12 +622,24 @@ mod tests {
         assert!(xml.contains("<end pd=\"net_driver\" id=\"3\" pp=\"true\" />"));
     }
 
+    fn pd_block<'a>(xml: &'a str, name: &str) -> &'a str {
+        let start = xml
+            .find(&format!("name=\"{name}\""))
+            .unwrap_or_else(|| panic!("{name}"));
+        let end = xml[start..]
+            .find("</protection_domain>")
+            .unwrap_or_else(|| panic!("{name} end"))
+            + start;
+        &xml[start..end]
+    }
+
     fn assert_i217_ping_maps(xml: &str) {
-        assert!(xml.contains(
-            "<map mr=\"e1000e_regs\" vaddr=\"0xf7_e00_000\" perms=\"rw\" cached=\"false\" setvar_vaddr=\"e1000e_regs_vaddr\" />"
+        let driver = pd_block(xml, "net_driver");
+        assert!(driver.contains(
+            "<map mr=\"e1000e_regs\" vaddr=\"0xf7_e00_000\" perms=\"rw\" cached=\"false\" />"
         ));
-        assert!(xml.contains(
-            "<map mr=\"e1000e_dma\" vaddr=\"0x8_000_000_000\" perms=\"rw\" cached=\"true\" setvar_vaddr=\"e1000e_dma_vaddr\" />"
+        assert!(driver.contains(
+            "<map mr=\"e1000e_dma\" vaddr=\"0x8_000_000_000\" perms=\"rw\" cached=\"true\" />"
         ));
     }
 
@@ -600,6 +686,11 @@ mod tests {
         assert!(header.contains("pc_z97_d3h_i217"));
         let section = board_section(&boards, "pc_z97_d3h_i217");
         assert!(section.contains("sddf-e1000e-driver"));
+        assert!(section.contains("sddf-browser-ui"));
+        assert!(section.contains("sddf-web-content"));
+        assert!(section.contains("sddf-request-server"));
+        assert!(section.contains("sddf-image-decoder"));
+        assert!(!section.contains("sddf-shell"));
         assert!(section.contains("ci = false"));
         assert!(!section.contains("qemu"));
         let docs = fs::read_to_string(repo_root().join("docs/guide/overview/system-generation.md"))

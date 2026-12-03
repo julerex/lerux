@@ -45,9 +45,13 @@ use lerux_ladybird_web::{
     run_dom_stream, run_dom_worker, Fetch, MessageSlot, Raster, Session, Task, TaskQueue,
 };
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const FIXTURE_URL: &str = "https://host:8443/fixture.html";
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const FRAMES_URL: &str = "https://host:8443/frames.html";
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const IMAGE_URL: &str = "https://host:8443/image.html";
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const SCRIPT_URL: &str = "https://host:8443/script.html";
 const STACK_SIZE: usize = 0x1_0000;
 const PAINT_CH: usize = WEB_CONTENT_PAINT_CHANNEL as usize;
@@ -99,6 +103,9 @@ impl Handler for HandlerImpl {
 extern "C" fn worker() {
     let mut session = Session::new();
     let mut queue = TaskQueue::default();
+    // The QEMU smoke loads the fixture host before the first key. The desk
+    // waits for an address. That host is not on the metal network.
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
     for url in [FIXTURE_URL, FRAMES_URL, IMAGE_URL, SCRIPT_URL] {
         if !prepare(&mut session, url) {
             continue;

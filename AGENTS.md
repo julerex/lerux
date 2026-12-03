@@ -247,7 +247,7 @@ Read Milestones 9, 10, 11, and 12 in [lerux-ladybird/PLAN.md](lerux-ladybird/PLA
 
 ## QEMU console (`x86_64_generic_console`)
 
-The prompt is `console-shell`. It is not the filesystem shell. `console-driver` paints light gray on black and speaks the existing serial byte protocol. The shell writes the same bytes to that driver and to `serial-driver` on COM1. The one Z97 image is `pc_z97_d3h_i217`, which runs `sddf-shell`, not this program.
+The prompt is `console-shell`. It is not the filesystem shell. `console-driver` paints light gray on black and speaks the existing serial byte protocol. The shell writes the same bytes to that driver and to `serial-driver` on COM1. The one Z97 image is `pc_z97_d3h_i217`, which runs Ladybird's `browser_ui`, not this program.
 
 - Protection domains are `serial_driver`, `console_driver`, and `shell` (`console-shell.elf`). The template is `console-pc.system.template`. The shell is priority 1, `console_driver` is priority 2, and `serial_driver` is priority 10. `wifi` falls through to `err`. Do not accept `3` on this menu.
 - Shell channel 0 is the console, `pp="true"`. Shell channel 1 is COM1, `pp="true"`. The keyboard interrupt is channel 0 on `console_driver` (IOAPIC pin 1, vector 49, edge, high). The xHCI MSI is channel 2 (`pcidev="00:14.0"`, vector 50).
@@ -257,7 +257,7 @@ The prompt is `console-shell`. It is not the filesystem shell. `console-driver` 
 
 ## Z97 desk (`pc_z97_d3h_i217`)
 
-The one Z97 image is `pc_z97_d3h_i217` and runs `sddf-shell` with no serial driver. `serial-driver` stays on the QEMU (Quick Emulator) console `x86_64_generic_console`. A desk note drafts that column from this section when a local device paragraph still names `pc_z97_d3h`.
+The one Z97 image is `pc_z97_d3h_i217`. It runs `browser_ui`, `web_content`, `request_server`, and `image_decoder` on the I217-V path (`sddf-e1000e-driver`, the network virtualisers, and the copier). `browser_ui` maps the Intel framebuffer at `0xd0000000` and copies the 320 by 64 page under one address row when the mode record names an address in that window. `console-driver` owns the keyboard and the I217 window rewrite and does not paint. `request_server` on this board links `lerux-tls` with `public-roots`: the Mozilla roots, and not the smoke certificate authority. `qemu_virt_aarch64_ladybird` keeps that authority. There is no `serial-driver`, no virtio-gpu, and no `web_worker`. `serial-driver` stays on the QEMU (Quick Emulator) console `x86_64_generic_console`. A desk note drafts that column from this section when a local device paragraph still names `pc_z97_d3h`.
 
 - A Linux boot whose Advanced Configuration and Power Interface namespace has no Personal System/2 controller records that firmware setup and leaves the image's i8042 path in place for the rear combo port.
 - When the machine under the shell identifies as this Z97-D3H, treat it as the person's desk and confirm only with read-only sysfs, the kernel log, display identification data, memory-module identification bytes, and an echo on a link that is already up, leaving disks, registers, the serial port, the sleeping discrete graphics card, the radio, firmware setup, and root-only tables untouched.

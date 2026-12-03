@@ -9,7 +9,7 @@
 | **1** | aarch64 QEMU virt; RPi4 | `workstation` → `qemu_virt_aarch64_workstation`; `workstation-rpi4` | CI: `workstation`; HW optional |
 | **2** | RISC-V virt; x86_64 q35 | `workstation-riscv`, `workstation-x86` | CI: `workstation-riscv`, `workstation-x86` |
 | **3** | Other Microkit boards | Bring-up boards only (serial/echo/virtio slices) | Per-board |
-| **HW x86** | Gigabyte Z97-D3H (this desktop) | `pc_z97_d3h_i217`: Arch sign-on painted into the Intel framebuffer, PS/2 or USB boot keyboard, I217-V Ethernet; native disk is [Milestone 19](../../plans/core/plan-lionsos.md#milestone-19--advanced-host-controller-interface-disk) | Optional `test-hw` |
+| **HW x86** | Gigabyte Z97-D3H (this desktop) | `pc_z97_d3h_i217`: Ladybird on the Intel framebuffer, PS/2 or USB boot keyboard, I217-V Ethernet; native disk is [Milestone 19](../../plans/core/plan-lionsos.md#milestone-19--advanced-host-controller-interface-disk) | Optional `test-hw` |
 | **HW x86** | Acer Swift X SFX14-41G | [Milestones 24–29](../../plans/core/plan-lionsos.md#milestone-24--swift-mode-line): panel menu, PCI lines, MT7921, read-only NVMe, Bluetooth HCI. No QEMU model | Metal only |
 
 ## Arch drivers
@@ -52,7 +52,7 @@ The Gigabyte GA-Z97-D3H. Firmware scanout uses the HD Graphics 4600 when Initial
 | Category | Device | lerux driver | In the tree |
 |----------|--------|--------------|-------------|
 | Serial | NS16550 at COM1 (`0x3f8`), COMA header | none. The I217 image has no serial driver | no |
-| Linear framebuffer | The mode firmware publishes inside the Intel aperture at `0xd0000000` (recorded boot: 1024 by 768). The HD Graphics 4600 scans it out. The Intel display engine is not programmed | `console-driver` paints the 80 by 25 shell there | yes |
+| Linear framebuffer | The mode firmware publishes inside the Intel aperture at `0xd0000000` (recorded boot: 1024 by 768). The HD Graphics 4600 scans it out. The Intel display engine is not programmed | `browser_ui` paints the address row and the 320 by 64 page. `console-driver` does not paint | yes |
 | Keyboard | i8042 PS/2 controller, rear combo port | `console-driver` | yes |
 | Keyboard | Intel xHCI at `00:14.0` and a USB boot keyboard on a root port | `console-driver` | yes |
 | Wall clock | CMOS real-time clock | `cmos-rtc-driver` on the init image | yes |
@@ -100,9 +100,9 @@ just test-workstation          # Tier 1 aarch64 (SP804 QEMU)
 just test-workstation-riscv    # Tier 2 RISC-V
 just test-workstation-x86      # Tier 2 x86
 just make-lerux-iso-swift                           # Swift X USB ISO → build/swift_sfx14_41g/lerux_swift_sfx14_41g.iso
-just make-lerux-iso-z97                             # Z97-D3H I217 shell USB ISO → build/pc_z97_d3h_i217/lerux_pc_z97_d3h_i217.iso
+just make-lerux-iso-z97                             # Z97-D3H Ladybird USB ISO → build/pc_z97_d3h_i217/lerux_pc_z97_d3h_i217.iso
 just make-lerux-iso-inspiron                        # Inspiron N5010 USB ISO → build/inspiron_n5010/lerux_inspiron_n5010.iso
-just deploy-pc DEST=/path/to/usb-fat      # Z97-D3H I217 shell onto a FAT volume (Multiboot 2)
+just deploy-pc DEST=/path/to/usb-fat      # Z97-D3H Ladybird image onto a FAT volume (Multiboot 2)
 
 lerux profile build workstation
 lerux profile build workstation-riscv

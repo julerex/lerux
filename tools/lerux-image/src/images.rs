@@ -452,7 +452,7 @@ fn fs_links() -> Vec<Link> {
 
 fn net_image(arch: Arch, net: NetBackend) -> Image {
     if net == NetBackend::I217 {
-        return i217_shell_image();
+        return i217_browser_image();
     }
     let serial = serial_attachment(arch);
     let mut client = serial_client_slots();
@@ -1341,28 +1341,34 @@ fn e1000e_domain(place: &E1000ePlace) -> Domain {
     )
 }
 
-fn i217_shell_slots() -> Vec<Slot> {
-    let mut slots = net_client_slots();
-    let map = i217_map();
-    // The shell reads STATUS, the ring tails, and the driver trace during `ping`.
-    slots.push(mmio(map.regs_region, "e1000e_regs_vaddr"));
-    slots.push(dma(map.dma_region, "e1000e_dma_vaddr"));
-    slots
-}
-
-/// Desk I217 image: GOP shell, xHCI keyboard, and the e1000e queue path.
+/// Desk I217 image: Ladybird on the e1000e queues and the Intel framebuffer.
 ///
-/// The HDMI port scans the Intel aperture at `0xd0000000`. The console paints
-/// the 80 by 25 shell there when the mode record names that window. The VGA
-/// text page stays mapped for the CRTC cursor.
+/// The HDMI port scans the aperture at `0xd0000000`. `browser_ui` copies the
+/// page bitmap there when the mode record names that window. `console_driver`
+/// owns the keyboard and the I217 window rewrite. It does not paint.
 ///
 /// Channel assignment gives every IRQ an id before any link. The console's
-/// keyboard pin is channel 0 and its xHCI MSI is channel 1, so the shell byte
-/// channel is 2 on the console and 0 on the shell. Network receive and
-/// transmit on the shell are 1 and 2. The driver's rewrite call is channel 3
-/// on both ends. `pp` sits on the driver, the caller. The console handles it.
-fn i217_shell_image() -> Image {
+/// keyboard pin is channel 0 and its xHCI MSI is channel 1, so the byte
+/// channel is 2 on the console and 0 on `browser_ui`. `pp` sits on
+/// `browser_ui`, the caller. Network receive and transmit on `request_server`
+/// are 1 and 2, after the request channel. The driver's rewrite call is
+/// channel 3 on both ends. `pp` sits on the driver, the caller. The console
+/// handles it. `web_content` keeps paint 0, request 1, image 2, and key 3.
+fn i217_browser_image() -> Image {
     let (device_regions, driver) = e1000e_device(&E1000ePlace::Desk);
+    Image {
+        groups: vec![
+            device_regions,
+            net_regions(false),
+            i217_console_regions(),
+            ladybird_shared_regions(),
+        ],
+        domains: i217_browser_domains(driver),
+        links: i217_browser_links(),
+    }
+}
+
+fn i217_browser_domains(driver: Domain) -> Vec<Domain> {
     let mut console = domain(
         "console_driver",
         5,
@@ -1372,33 +1378,81 @@ fn i217_shell_image() -> Image {
         Some(Irq::X86(console_keyboard_irq())),
     );
     console.second_irq = Some(Irq::Msi(xhci_msi()));
+    vec![
+        driver,
+        net_virt_tx(None),
+        net_virt_rx(None),
+        net_copy(None),
+        console,
+        domain(
+            "web_content",
+            2,
+            None,
+            "sddf-web-content.elf",
+            ladybird_shared_slots(),
+            None,
+        ),
+        domain(
+            "request_server",
+            2,
+            None,
+            "sddf-request-server.elf",
+            ladybird_request_slots(),
+            None,
+        ),
+        ladybird_image_decoder_desk(),
+        domain(
+            "browser_ui",
+            1,
+            None,
+            "sddf-browser-ui.elf",
+            i217_browser_ui_slots(),
+            None,
+        ),
+    ]
+}
+
+fn i217_browser_links() -> Vec<Link> {
     let mut links = link_rows(&[
         ("net_driver", "net_virt_rx", 0),
         ("net_driver", "net_virt_tx", 1),
         ("net_virt_rx", "net_copy", 2),
-        ("console_driver", "shell", 3),
-        ("net_copy", "shell", 4),
-        ("net_virt_tx", "shell", 5),
+        ("console_driver", "browser_ui", 3),
+        ("web_content", "browser_ui", 4),
+        ("web_content", "request_server", 5),
+        ("net_copy", "request_server", 6),
+        ("net_virt_tx", "request_server", 7),
+        ("web_content", "image_decoder", 8),
+        ("browser_ui", "web_content", 9),
     ]);
     links[3].pp_b = true;
     links.push(Link {
         a: "console_driver",
         b: "net_driver",
         pp_b: true,
-        order: 6,
+        order: 10,
     });
-    Image {
-        groups: vec![device_regions, net_regions(false), i217_console_regions()],
-        domains: vec![
-            driver,
-            net_virt_tx(None),
-            net_virt_rx(None),
-            net_copy(None),
-            console,
-            domain("shell", 1, None, "sddf-shell.elf", i217_shell_slots(), None),
-        ],
-        links,
-    }
+    links
+}
+
+fn ladybird_image_decoder_desk() -> Domain {
+    domain(
+        "image_decoder",
+        2,
+        None,
+        "sddf-image-decoder.elf",
+        ladybird_image_slots(),
+        None,
+    )
+}
+
+fn i217_browser_ui_slots() -> Vec<Slot> {
+    let mut slots = vec![
+        mmio("mode_record", "mode_record_vaddr"),
+        mmio("framebuffer", "fb_vaddr"),
+    ];
+    slots.extend(cached(&["ladybird_control", "ladybird_bitmap"]));
+    slots
 }
 
 fn i217_console_regions() -> Vec<Region> {

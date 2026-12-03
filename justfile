@@ -82,8 +82,8 @@ image: build
 # `make-lerux-iso-swift` is `swift_sfx14_41g`. The stub selects the Swift panel
 # or the VGA text page, so that ISO also boots the Inspiron and any other x86
 # PC. It does not map the Inspiron AHCI disk.
-# `make-lerux-iso-z97` is the one Z97 image: the I217 shell with the Arch
-# sign-on (`pc_z97_d3h_i217`).
+# `make-lerux-iso-z97` is the one Z97 image: Ladybird on the I217 and the Intel
+# framebuffer (`pc_z97_d3h_i217`).
 # `make-lerux-iso-inspiron` is `inspiron_n5010`.
 # `LERUX_GIT_DESCRIBE` is `git describe --always --dirty` for the tree being
 # packed, with one leading `v` removed. Cargo reruns the console-driver build
@@ -93,7 +93,7 @@ image: build
 # Pack the Swift ISO (VGA text page on any other x86 PC)
 make-lerux-iso-swift: (_make-lerux-iso "swift_sfx14_41g")
 
-# Pack the Z97 ISO (I217 shell, Arch sign-on)
+# Pack the Z97 ISO (Ladybird on the I217 and the Intel framebuffer)
 make-lerux-iso-z97: (_make-lerux-iso "pc_z97_d3h_i217")
 
 # Pack the Inspiron N5010 ISO
@@ -108,7 +108,7 @@ _make-lerux-iso target:
 # Pack the Swift ISO and write it to a USB stick
 burn-lerux-iso-swift: (_burn-lerux-iso "swift_sfx14_41g")
 
-# Pack the Z97 ISO (I217 shell, Arch sign-on) and write it to a USB stick
+# Pack the Z97 ISO (Ladybird on the I217 and the Intel framebuffer) and write it to a USB stick
 burn-lerux-iso-z97: (_burn-lerux-iso "pc_z97_d3h_i217")
 
 # Pack the Inspiron N5010 ISO and write it to a USB stick

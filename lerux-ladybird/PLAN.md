@@ -386,7 +386,7 @@ Out of scope: structured clone, shared memory, and a worker that fetches.
 
 **Exit:** This file names `browser_ui` as the protection domain that would map the desk framebuffer, and `request_server` as the protection domain that would speak to a future onboard Ethernet driver. No new protection domain is added. `just test-ladybird` still passes.
 
-**Status note:** The page bitmap remains the one `web_content` paints. `browser_ui` would copy it into the firmware framebuffer on the desk, the way it copies into the graphics client buffer on QEMU (Quick Emulator). `request_server` remains the only fetcher. A desk driver would sit where `net_driver` sits on this QEMU board. No new protection domain is added. `docs/hardware/boards/desk-browser.md` is unchanged.
+**Status note:** The page bitmap remains the one `web_content` paints. `browser_ui` copies it into the firmware framebuffer on `pc_z97_d3h_i217`, the way it copies into the graphics client buffer on QEMU (Quick Emulator). `request_server` remains the only fetcher and is the e1000e client on that board. No new protection domain is added. `docs/hardware/boards/desk-browser.md` is unchanged. The QEMU image `qemu_virt_aarch64_ladybird` is unchanged.
 
 - State the seam in this milestone's notes: the page bitmap remains the one `web_content` paints; `browser_ui` would copy it into the firmware framebuffer on the desk, the way it copies into the graphics client buffer on QEMU.
 - `request_server` remains the only fetcher. A desk driver would sit where `net_driver` sits on this QEMU board.

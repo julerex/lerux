@@ -7,6 +7,10 @@ license = "MIT"
 [lints]
 workspace = true
 
+[features]
+# Mozilla roots only. The QEMU ladybird build does not enable this feature.
+board-pc_z97_d3h_i217 = ["lerux-tls/public-roots"]
+
 [dependencies]
 lerux-cothread = { path = "../../../userspace/crates/queue/lerux-cothread" }
 lerux-ladybird-http = { path = "../../crates/net/lerux-ladybird-http" }

@@ -375,6 +375,47 @@ mod tests {
         assert!(!dest_dir.join("sel4_32.elf").exists());
     }
 
+    fn cargo_args(board: &str, spec: &str) -> Vec<String> {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let paths = PdBuildPaths {
+            target_dir: Path::new("build/target"),
+            target_spec: Path::new(spec),
+        };
+        pd_cargo_command(
+            &root,
+            board,
+            "sddf-request-server",
+            "sdk",
+            "board",
+            "debug",
+            &paths,
+        )
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+    }
+
+    #[test]
+    fn desk_request_server_build_passes_public_roots() {
+        let desk = cargo_args(
+            "pc_z97_d3h_i217",
+            "support/config/boards/targets/x86_64-sel4-microkit.json",
+        );
+        assert!(
+            desk.windows(2)
+                .any(|pair| pair[0] == "--features" && pair[1] == "board-pc_z97_d3h_i217"),
+            "{desk:?}"
+        );
+        let ladybird = cargo_args(
+            "qemu_virt_aarch64_ladybird",
+            "support/config/boards/targets/aarch64-sel4-microkit.json",
+        );
+        assert!(
+            !ladybird.iter().any(|arg| arg == "--features"),
+            "{ladybird:?}"
+        );
+    }
+
     #[test]
     fn hardware_ready_message_points_at_z97_docs() {
         let msg = hardware_ready_message("pc_z97_d3h_i217", "x86_64");

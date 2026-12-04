@@ -226,9 +226,9 @@ fn show_paint() {
         return;
     }
     let Some(title) = painted_title() else {
+        ack_paint();
         return;
     };
-    SEEN_PAINT.store(generation, Ordering::Relaxed);
     let pixel = sampled_line();
     if control_page().script_error() {
         emit(b"script err\n");
@@ -248,11 +248,18 @@ fn show_paint() {
     present_frame(&address[..address_len], tabs, active);
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
     if present_frame(&address[..address_len], tabs, active).is_err() {
+        ack_paint();
         return;
     }
+    SEEN_PAINT.store(generation, Ordering::Relaxed);
     if let Some(line) = pixel {
         emit(line.as_bytes());
     }
+    ack_paint();
+}
+
+/// Unblocks `web_content` after `publish` without treating the paint as displayed.
+fn ack_paint() {
     Channel::new(PAINT_CH).notify();
 }
 

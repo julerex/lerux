@@ -1389,6 +1389,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lerux-xh"
+version = "0.1.0"
+
+[[package]]
 name = "libc"
 version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2367,6 +2371,7 @@ dependencies = [
  "lerux-swift",
  "lerux-tls",
  "lerux-web",
+ "lerux-xh",
  "sel4-microkit",
  "sel4-microkit-driver-adapters",
  "smoltcp",

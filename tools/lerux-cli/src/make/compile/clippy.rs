@@ -42,6 +42,7 @@ const SHARED_CRATES: &[&str] = &[
     "lerux-calc",
     "lerux-gate",
     "lerux-posix",
+    "lerux-xh",
     "lerux-driver-protocols",
     "lerux-tls",
     "lerux-html",

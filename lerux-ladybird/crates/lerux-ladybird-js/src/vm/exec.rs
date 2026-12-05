@@ -99,6 +99,11 @@ struct Vm {
     running: Option<Job>,
     /// The script value kept while later jobs allocate.
     saved: Option<Data>,
+    /// Body string imported by `fetch` before it is stored in a promise.
+    ///
+    /// Collection can run after that import and before `alloc_promise`. The
+    /// stack was already truncated, so this cell would not otherwise be a root.
+    fetched: Option<Data>,
     unhandled: Vec<u32>,
 }
 
@@ -123,6 +128,7 @@ impl Vm {
             jobs: VecDeque::new(),
             running: None,
             saved: None,
+            fetched: None,
             unhandled: Vec::new(),
         })
     }
@@ -361,6 +367,9 @@ impl Vm {
         if let Some(saved) = self.saved {
             values.push(saved);
         }
+        if let Some(fetched) = self.fetched {
+            values.push(fetched);
+        }
         for id in &self.unhandled {
             values.push(Data::Promise(*id));
         }
@@ -421,9 +430,12 @@ impl Vm {
             return Err(Error::runtime());
         };
         let data = self.import(Value::String(body))?;
+        self.fetched = Some(data);
         self.maybe_gc();
         let id = self.heap.alloc_promise(false, data)?;
-        self.push(Data::Promise(id))
+        self.push(Data::Promise(id))?;
+        self.fetched = None;
+        Ok(())
     }
 
     fn call_eval(

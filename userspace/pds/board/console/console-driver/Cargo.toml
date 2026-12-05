@@ -23,11 +23,12 @@ board-inspiron_n5010 = ["hardware"]
 board-x86_64_generic_console = ["hardware"]
 board-x86_64_generic_usb_kbd = ["hardware"]
 board-swift_sfx14_41g = ["hardware"]
-board-pc_z97_d3h_i217 = ["hardware"]
+board-pc_z97_d3h_i217 = ["hardware", "dep:lerux-ladybird-gfx"]
 
 [dependencies]
 heapless = { workspace = true, optional = true }
 lerux-desk = { path = "../../../../crates/desk/lerux-desk" }
+lerux-ladybird-gfx = { path = "../../../../../lerux-ladybird/crates/lerux-ladybird-gfx", optional = true }
 lerux-driver-protocols = { path = "../../../../crates/net/lerux-driver-protocols", optional = true }
 lerux-logging = { path = "../../../../crates/platform/lerux-logging", optional = true }
 lerux-machine = { path = "../../../../crates/desk/lerux-machine" }

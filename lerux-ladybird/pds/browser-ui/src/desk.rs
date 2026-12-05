@@ -1,36 +1,29 @@
 //! Intel framebuffer for `browser_ui` on `pc_z97_d3h_i217`.
 //!
-//! The worker paints one address row, then copies the shared page bitmap
-//! under it. `console_driver` owns the keyboard. This domain does not map it.
+//! The shell paints the sign-on first. After `ladybird`, this worker clears
+//! that buffer, paints one address row, and copies the shared page bitmap
+//! under it. The shell forwards later keys through the shared note page.
 
-use core::{cell::UnsafeCell, mem::MaybeUninit};
-
-use embedded_hal_nb::serial::Read;
 use sel4_microkit::{memory_region_symbol, Channel};
-use sel4_microkit_driver_adapters::serial::client::Client;
 
 use lerux_desk::{desk_gop_paint, fill_background, paint_text_row, Pen};
-use lerux_ladybird_gfx::{BITMAP_VADDR, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH};
+use lerux_ladybird_gfx::{
+    ShellKey, ShellNote, BITMAP_VADDR, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SHELL_KEY_VADDR,
+};
 
-/// Console byte channel. Both IRQs are assigned before this link.
-pub const CONSOLE_CH: usize = 0;
+/// Shell notify. The console link is channel 0 on the shell, so this end is 0.
+pub const SHELL_CH: usize = 0;
 
-struct ClientCell(UnsafeCell<MaybeUninit<Client>>);
-
-// SAFETY: init writes this cell before the worker starts. The worker is the only caller afterwards.
-unsafe impl Sync for ClientCell {}
-
-static KEYS: ClientCell = ClientCell(UnsafeCell::new(MaybeUninit::uninit()));
-
-pub fn install() {
-    // SAFETY: this runs on the root before the worker is spawned.
-    unsafe { (*KEYS.0.get()).write(Client::new(Channel::new(CONSOLE_CH))) };
+/// The shell waits on its end of this channel when the ring is full.
+pub fn wake_shell() {
+    Channel::new(SHELL_CH).notify();
 }
 
-pub fn try_key() -> Option<u8> {
-    // SAFETY: `install` wrote this cell before the worker was spawned.
-    let client = unsafe { (*KEYS.0.get()).assume_init_mut() };
-    client.read().ok()
+pub fn poll() -> Option<ShellNote> {
+    // SAFETY: the system description maps one page at `SHELL_KEY_VADDR`.
+    // The shell publishes notes with a release store, then notifies.
+    let page = unsafe { &mut *(SHELL_KEY_VADDR as *mut ShellKey) };
+    page.take()
 }
 
 /// Clear the firmware buffer, paint `address` on the first cell row, and copy the page.

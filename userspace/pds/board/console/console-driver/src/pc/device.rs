@@ -2,29 +2,33 @@
 //!
 //! QEMU and the Inspiron map `0xb8000` uncached and grant the CRTC ports plus
 //! keyboard ports `0x60` and `0x64`. The Z97 I217 image maps that text page and
-//! the Intel aperture at `0xd0000000`. `browser_ui` paints that aperture.
-//! This driver blacks it during init when the mode record names the window. On the Swift image the same driver paints the GOP panel
+//! the Intel aperture at `0xd0000000`, and paints the same cells into the
+//! firmware buffer when the mode record names that aperture. On the Swift image the same driver paints the GOP panel
 //! when the mode record names that buffer, and the VGA text page otherwise.
 //! Scan-code translation stays in [`crate::scancode`].
 
-#[cfg(feature = "board-swift_sfx14_41g")]
+#[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
 use core::cell::Cell;
 
 use sel4::with_ipc_buffer_mut;
 use sel4_microkit::{memory_region_symbol, var};
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
-use lerux_desk::{desk_gop_paint, fill_background, Pen};
+use lerux_desk::{desk_gop_paint, fill_background, paint_cell, paint_underline, Pen};
 #[cfg(feature = "board-swift_sfx14_41g")]
 use lerux_desk::{
     fill_background, paint_cell, paint_underline, panel_mode, Pen, BROWSER_HOLD, FRAMEBUFFER_BYTES,
 };
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use lerux_ladybird_gfx::{ShellKey, SHELL_KEY_VADDR};
 
 use crate::screen::Screen;
-#[cfg(feature = "board-swift_sfx14_41g")]
+#[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
 use crate::screen::CELLS;
 #[cfg(feature = "board-swift_sfx14_41g")]
 use crate::screen::COLS;
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use crate::screen::COLS as GOP_COLS;
 
 #[cfg(feature = "board-swift_sfx14_41g")]
 struct Panel {
@@ -58,6 +62,23 @@ const CONFIG_FALLBACK: u8 = 0x65;
 
 const SPIN: u32 = 100_000;
 
+/// Linear framebuffer inside the Intel aperture. The HDMI port scans this
+/// after the stub's blue mode line. Cells are the 80 by 25 VGA page.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+struct Gop {
+    frame: *mut u8,
+    len: usize,
+    pitch: usize,
+    width: usize,
+    height: usize,
+    red: u8,
+    green: u8,
+    blue: u8,
+    cursor: Cell<Option<usize>>,
+    /// Set once `ladybird` has handed this buffer to `browser_ui`.
+    handed: Cell<bool>,
+}
+
 /// CRTC index/data and the two i8042 ports. Each range has its own cap.
 pub struct Device {
     #[cfg(not(feature = "board-swift_sfx14_41g"))]
@@ -65,7 +86,7 @@ pub struct Device {
     #[cfg(feature = "board-swift_sfx14_41g")]
     surface: Surface,
     #[cfg(feature = "board-pc_z97_d3h_i217")]
-    gop: bool,
+    gop: Option<Gop>,
     #[cfg(not(feature = "board-swift_sfx14_41g"))]
     crtc_cap: u64,
     #[cfg(not(feature = "board-swift_sfx14_41g"))]
@@ -156,7 +177,7 @@ impl Device {
     /// This boot paints the Intel GOP buffer named by the mode record.
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     pub fn paints_gop(&self) -> bool {
-        self.gop
+        self.gop.is_some()
     }
 
     pub fn present_all(&self, screen: &Screen) {
@@ -367,28 +388,76 @@ impl Device {
 
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     fn paint_gop(&self, index: usize, value: u16) {
-        // `browser_ui` owns the firmware buffer. The text page still takes the cell.
-        let _ = (self, index, value);
+        let Some(gop) = &self.gop else {
+            return;
+        };
+        if framebuffer_handed_off(gop) || index >= CELLS {
+            return;
+        }
+        // SAFETY: `gop_from_system` checked `offset + len` against the mapped
+        // aperture. The slice is that mode, and this runs on the root.
+        let frame = unsafe { core::slice::from_raw_parts_mut(gop.frame, gop.len) };
+        paint_cell(
+            frame,
+            gop_pen(gop),
+            index % GOP_COLS,
+            index / GOP_COLS,
+            (value & 0xff) as u8,
+            (value >> 8) as u8,
+        );
     }
 
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     fn underline_gop(&self, screen: &Screen) {
-        // The underline is a framebuffer glyph. `browser_ui` owns that buffer.
-        let _ = (self, screen);
+        let Some(gop) = &self.gop else {
+            return;
+        };
+        if framebuffer_handed_off(gop) {
+            return;
+        }
+        let next = screen.cursor_index();
+        let page = screen.page();
+        if let Some(prev) = gop.cursor.replace(Some(next))
+            && prev != next
+            && prev < page.len()
+        {
+            self.paint_gop(prev, page[prev]);
+        }
+        if next >= page.len() {
+            return;
+        }
+        self.paint_gop(next, page[next]);
+        // SAFETY: same mapped mode as `paint_gop`.
+        let frame = unsafe { core::slice::from_raw_parts_mut(gop.frame, gop.len) };
+        paint_underline(
+            frame,
+            gop_pen(gop),
+            next % GOP_COLS,
+            next / GOP_COLS,
+            (page[next] >> 8) as u8,
+        );
     }
 }
 
-/// Black the firmware buffer when the mode record names the Intel aperture.
-///
-/// `browser_ui` paints the address line after this clear.
 #[cfg(feature = "board-pc_z97_d3h_i217")]
-fn gop_from_system() -> bool {
+fn gop_pen(gop: &Gop) -> Pen {
+    Pen {
+        pitch: gop.pitch,
+        width: gop.width,
+        height: gop.height,
+        red: gop.red,
+        green: gop.green,
+        blue: gop.blue,
+    }
+}
+
+/// Black the firmware buffer, then keep the pointer at the mode the record named.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn gop_from_system() -> Option<Gop> {
     let mode_ptr = memory_region_symbol!(mode_record_vaddr: *mut u8).as_ptr();
     // SAFETY: the system description maps one page at the mode record.
     let record = unsafe { core::slice::from_raw_parts(mode_ptr, 40) };
-    let Some(paint) = desk_gop_paint(record) else {
-        return false;
-    };
+    let paint = desk_gop_paint(record)?;
     let base = memory_region_symbol!(fb_vaddr: *mut u8).as_ptr();
     let pen = Pen {
         pitch: paint.pitch,
@@ -399,12 +468,46 @@ fn gop_from_system() -> bool {
         blue: paint.blue,
     };
     // SAFETY: `desk_gop_paint` keeps `offset + len` inside the mapped aperture.
-    // This runs once during init, before `browser_ui` paints.
-    unsafe {
+    // This runs once during init, before the handler borrows the buffer.
+    let frame = unsafe {
         let frame = base.add(paint.offset);
         fill_background(core::slice::from_raw_parts_mut(frame, paint.len), pen);
+        frame
+    };
+    Some(Gop {
+        frame,
+        len: paint.len,
+        pitch: paint.pitch,
+        width: paint.width,
+        height: paint.height,
+        red: paint.red,
+        green: paint.green,
+        blue: paint.blue,
+        cursor: Cell::new(None),
+        handed: Cell::new(false),
+    })
+}
+
+/// True after `ladybird`. The first true load is cached for later cells.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn framebuffer_handed_off(gop: &Gop) -> bool {
+    if gop.handed.get() {
+        return true;
     }
+    if !shell_key_handed_off() {
+        return false;
+    }
+    gop.handed.set(true);
     true
+}
+
+/// The shell release-stores this when `ladybird` starts.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn shell_key_handed_off() -> bool {
+    // SAFETY: the desk image maps one page at `SHELL_KEY_VADDR`. The shell is
+    // the only writer of the handoff word. This runs on the root.
+    let page = unsafe { &*(SHELL_KEY_VADDR as *const ShellKey) };
+    page.browser_owns_framebuffer()
 }
 
 #[cfg(feature = "board-swift_sfx14_41g")]

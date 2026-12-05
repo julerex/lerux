@@ -52,7 +52,7 @@ The Gigabyte GA-Z97-D3H. Firmware scanout uses the HD Graphics 4600 when Initial
 | Category | Device | lerux driver | In the tree |
 |----------|--------|--------------|-------------|
 | Serial | NS16550 at COM1 (`0x3f8`), COMA header | none. The I217 image has no serial driver | no |
-| Linear framebuffer | The mode firmware publishes inside the Intel aperture at `0xd0000000` (recorded boot: 1024 by 768). The HD Graphics 4600 scans it out. The Intel display engine is not programmed | `browser_ui` paints the address row and the 320 by 64 page. `console-driver` does not paint | yes |
+| Linear framebuffer | The mode firmware publishes inside the Intel aperture at `0xd0000000` (recorded boot: 1024 by 768). The HD Graphics 4600 scans it out. The Intel display engine is not programmed | `console-driver` paints the Arch sign-on. After `ladybird`, `browser_ui` paints the address row and the 320 by 64 page | yes |
 | Keyboard | i8042 PS/2 controller, rear combo port | `console-driver` | yes |
 | Keyboard | Intel xHCI at `00:14.0` and a USB boot keyboard on a root port | `console-driver` | yes |
 | Wall clock | CMOS real-time clock | `cmos-rtc-driver` on the init image | yes |

@@ -525,7 +525,7 @@ mod tests {
         assert!(xml.contains("sddf-request-server.elf"));
         assert!(xml.contains("sddf-image-decoder.elf"));
         assert!(xml.contains("console-driver.elf"));
-        assert!(!xml.contains("sddf-shell.elf"));
+        assert!(xml.contains("sddf-shell.elf"));
         assert!(!xml.contains("sddf-gpu-driver.elf"));
         assert!(!xml.contains("sddf-gpu-virt.elf"));
         assert!(!xml.contains("sddf-web-worker.elf"));
@@ -550,8 +550,15 @@ mod tests {
         let ui = pd_block(xml, "browser_ui");
         assert!(ui.contains("mr=\"framebuffer\""));
         assert!(ui.contains("mr=\"ladybird_bitmap\""));
+        assert!(ui.contains("mr=\"ladybird_shell_key\""));
         assert!(!ui.contains("gpu_client"));
         assert!(!ui.contains("e1000e_regs"));
+        let console = pd_block(xml, "console_driver");
+        assert!(console.contains("mr=\"ladybird_shell_key\""));
+        let shell = pd_block(xml, "shell");
+        assert!(shell.contains("mr=\"ladybird_shell_key\""));
+        assert!(!shell.contains("mr=\"framebuffer\""));
+        assert!(!shell.contains("e1000e_regs"));
         let request = pd_block(xml, "request_server");
         assert!(request.contains("mr=\"net_rx_client_free\""));
         assert!(!request.contains("e1000e_regs"));
@@ -564,15 +571,14 @@ mod tests {
             "<irq pin=\"1\" vector=\"49\" id=\"0\" trigger=\"edge\" polarity=\"high\" />"
         ));
         assert!(xml.contains("pcidev=\"00:14.0\""));
+        assert_eq!(channel_end_id(xml, "console_driver", "shell", "shell"), 0);
         assert_eq!(
-            channel_end_id(xml, "console_driver", "browser_ui", "browser_ui"),
-            0
-        );
-        assert_eq!(
-            channel_end_id(xml, "console_driver", "browser_ui", "console_driver"),
+            channel_end_id(xml, "console_driver", "shell", "console_driver"),
             2
         );
-        assert!(xml.contains("<end pd=\"browser_ui\" id=\"0\" pp=\"true\" />"));
+        assert!(xml.contains("<end pd=\"shell\" id=\"0\" pp=\"true\" />"));
+        assert_eq!(channel_end_id(xml, "shell", "browser_ui", "browser_ui"), 0);
+        assert_eq!(channel_end_id(xml, "shell", "browser_ui", "shell"), 1);
         assert_eq!(
             channel_end_id(xml, "web_content", "browser_ui", "web_content"),
             0
@@ -690,7 +696,7 @@ mod tests {
         assert!(section.contains("sddf-web-content"));
         assert!(section.contains("sddf-request-server"));
         assert!(section.contains("sddf-image-decoder"));
-        assert!(!section.contains("sddf-shell"));
+        assert!(section.contains("sddf-shell"));
         assert!(section.contains("ci = false"));
         assert!(!section.contains("qemu"));
         let docs = fs::read_to_string(repo_root().join("docs/guide/overview/system-generation.md"))

@@ -11,9 +11,32 @@ fn request(line: &[u8]) -> Vec<u8> {
 fn get_fixture_matches_the_fetch_request() {
     let call = parse(b"GET https://host:8443/fixture.html").expect("line");
     assert_eq!(call.dest(), Dest::Https { port: 8443 });
+    let fetch = b"GET /fixture.html HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n";
+    assert_eq!(request(b"get https://host/fixture.html"), fetch);
+    assert_eq!(request(b"GET https://host:8443/fixture.html"), fetch);
+}
+
+#[test]
+fn a_non_default_secure_port_is_in_the_host_header() {
     assert_eq!(
-        request(b"get https://host/fixture.html"),
-        b"GET /fixture.html HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n"
+        request(b"GET https://host:443/fixture.html"),
+        b"GET /fixture.html HTTP/1.1\r\nHost: host:443\r\nConnection: close\r\n\r\n"
+    );
+}
+
+#[test]
+fn a_colon_in_a_form_value_stays_a_field() {
+    assert_eq!(
+        request(b"POST https://host/posted q=a:b"),
+        b"POST /posted HTTP/1.1\r\nHost: host\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 7\r\nConnection: close\r\n\r\nq=a%3Ab"
+    );
+}
+
+#[test]
+fn a_form_value_is_urlencoded() {
+    assert_eq!(
+        request(b"POST https://host/posted q=a&b+c%d"),
+        b"POST /posted HTTP/1.1\r\nHost: host\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 15\r\nConnection: close\r\n\r\nq=a%26b%2Bc%25d"
     );
 }
 

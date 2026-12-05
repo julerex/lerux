@@ -6,20 +6,24 @@
 //! decimal octets and uses one Transmission Control Protocol socket the way
 //! `chat` does. Its port defaults to 80.
 //!
-//! Items after the address are `Name:Value` headers or, on POST, one
-//! `name=value` body. `:=` and `==` are rejected. The response body is printed
-//! by the shell. This crate only parses the line and writes the request.
+//! Items after the address are `Name:Value` headers or, on `POST`, one
+//! `name=value` body. A colon in that value stays in the field. The field is
+//! form-urlencoded before it is sent. `:=` and `==` are rejected. A port other
+//! than the default is written on the `Host` line. The response body is
+//! printed by the shell. This crate only parses the line and writes the request.
 
 #![cfg_attr(not(test), no_std)]
 
 /// Bytes the shell reserves for one request.
-pub const REQUEST_MAX: usize = 384;
+///
+/// The form body is percent-encoded, so this is larger than the typed line.
+pub const REQUEST_MAX: usize = 576;
 
 const HTTPS_PORT: u16 = 8443;
 const HTTP_PORT: u16 = 80;
 const TARGET_MAX: usize = 64;
 const EXTRA_MAX: usize = 96;
-const BODY_MAX: usize = 48;
+const BODY_MAX: usize = 240;
 const HOST_MAX: usize = 21;
 
 /// The line is not a GET or POST this subset accepts.
@@ -213,7 +217,18 @@ fn https_call(method: Method, rest: &[u8]) -> Result<Call, XhError> {
     }
     let (port, rest) = port_or(rest, HTTPS_PORT)?;
     let pieces = target_of(rest)?;
-    blank(method, Dest::Https { port }, b"host", &pieces)
+    let mut host_buf = [0u8; HOST_MAX];
+    let host_len = format_https_host(port, &mut host_buf)?;
+    blank(method, Dest::Https { port }, &host_buf[..host_len], &pieces)
+}
+
+fn format_https_host(port: u16, out: &mut [u8; HOST_MAX]) -> Result<usize, XhError> {
+    out[..4].copy_from_slice(b"host");
+    if port == HTTPS_PORT {
+        return Ok(4);
+    }
+    out[4] = b':';
+    Ok(5 + put_digits(&mut out[5..], usize::from(port))?)
 }
 
 fn http_call(method: Method, rest: &[u8]) -> Result<Call, XhError> {
@@ -398,13 +413,14 @@ fn apply_item(call: &mut Call, item: &[u8]) -> Result<(), XhError> {
     if item.windows(2).any(|pair| pair == b":=" || pair == b"==") {
         return Err(XhError);
     }
-    if let Some(colon) = item.iter().position(|byte| *byte == b':') {
-        return push_header(call, &item[..colon], &item[colon + 1..]);
+    let colon = item.iter().position(|byte| *byte == b':');
+    let eq = item.iter().position(|byte| *byte == b'=');
+    match (colon, eq) {
+        (Some(colon), Some(eq)) if eq < colon => push_body(call, &item[..eq], &item[eq + 1..]),
+        (Some(colon), _) => push_header(call, &item[..colon], &item[colon + 1..]),
+        (None, Some(eq)) => push_body(call, &item[..eq], &item[eq + 1..]),
+        (None, None) => Err(XhError),
     }
-    if let Some(eq) = item.iter().position(|byte| *byte == b'=') {
-        return push_body(call, &item[..eq], &item[eq + 1..]);
-    }
-    Err(XhError)
 }
 
 fn push_header(call: &mut Call, name: &[u8], value: &[u8]) -> Result<(), XhError> {
@@ -466,19 +482,52 @@ fn push_body(call: &mut Call, name: &[u8], value: &[u8]) -> Result<(), XhError> 
     if !header_name_ok(name) || !value_ok(value) {
         return Err(XhError);
     }
-    let len = name
-        .len()
-        .checked_add(value.len())
-        .and_then(|sum| sum.checked_add(1))
-        .ok_or(XhError)?;
-    if len > BODY_MAX {
+    let mut len = encode_form(&mut call.body, name)?;
+    let eq_at = len;
+    len = eq_at.checked_add(1).ok_or(XhError)?;
+    if len > call.body.len() {
         return Err(XhError);
     }
-    call.body[..name.len()].copy_from_slice(name);
-    call.body[name.len()] = b'=';
-    call.body[name.len() + 1..len].copy_from_slice(value);
+    call.body[eq_at] = b'=';
+    len += encode_form(&mut call.body[len..], value)?;
     call.body_len = len;
     Ok(())
+}
+
+fn encode_form(out: &mut [u8], raw: &[u8]) -> Result<usize, XhError> {
+    let mut len = 0usize;
+    for &byte in raw {
+        len = if byte == b' ' {
+            push_byte(out, len, b'+')?
+        } else if form_plain(byte) {
+            push_byte(out, len, byte)?
+        } else {
+            push_escape(out, len, byte)?
+        };
+    }
+    Ok(len)
+}
+
+fn form_plain(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'*' | b'-' | b'.' | b'_')
+}
+
+fn push_byte(out: &mut [u8], len: usize, byte: u8) -> Result<usize, XhError> {
+    let slot = out.get_mut(len).ok_or(XhError)?;
+    *slot = byte;
+    Ok(len + 1)
+}
+
+fn push_escape(out: &mut [u8], len: usize, byte: u8) -> Result<usize, XhError> {
+    const HEX: &[u8] = b"0123456789ABCDEF";
+    let end = len.checked_add(3).ok_or(XhError)?;
+    let slot = out.get_mut(len..end).ok_or(XhError)?;
+    let hi = usize::from(byte >> 4);
+    let lo = usize::from(byte & 0x0f);
+    slot[0] = b'%';
+    slot[1] = *HEX.get(hi).ok_or(XhError)?;
+    slot[2] = *HEX.get(lo).ok_or(XhError)?;
+    Ok(end)
 }
 
 fn format_http_host(addr: [u8; 4], port: u16, out: &mut [u8; HOST_MAX]) -> Result<usize, XhError> {

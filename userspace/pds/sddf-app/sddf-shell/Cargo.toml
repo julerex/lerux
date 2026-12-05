@@ -31,7 +31,7 @@ board-x86_64_generic_fs_sddf = []
 board-x86_64_generic_fs_ahci = ["board-x86_64_generic_fs_sddf"]
 console-out = ["dep:embedded-hal-nb", "dep:sel4-microkit-driver-adapters"]
 board-swift_sfx14_41g = ["board-x86_64_generic_fetch_sddf", "console-out", "dep:lerux-swift", "dep:lerux-signon", "dep:lerux-iwctl"]
-board-pc_z97_d3h_i217 = ["net-client", "console-out", "dep:lerux-signon", "dep:lerux-machine"]
+board-pc_z97_d3h_i217 = ["console-out", "dep:lerux-signon", "dep:lerux-machine", "dep:lerux-ladybird-gfx"]
 
 [dependencies]
 lerux-calc = { path = "../../../crates/web/lerux-calc" }
@@ -41,6 +41,7 @@ lerux-posix = { path = "../../../crates/net/lerux-posix" }
 lerux-rescue = { path = "../../../crates/web/lerux-rescue" }
 lerux-sddf = { path = "../../../crates/queue/lerux-sddf" }
 lerux-signon = { path = "../../../crates/desk/lerux-signon", optional = true }
+lerux-ladybird-gfx = { path = "../../../../lerux-ladybird/crates/lerux-ladybird-gfx", optional = true }
 lerux-swift = { path = "../../../crates/desk/lerux-swift", optional = true }
 lerux-iwctl = { path = "../../../crates/desk/lerux-iwctl", optional = true }
 lerux-tls = { path = "../../../crates/net/lerux-tls", optional = true }

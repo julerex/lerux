@@ -311,6 +311,8 @@ use lerux_sddf::{
     TIMER_CLIENT_CHANNEL,
 };
 
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use lerux_ladybird_gfx::{ShellKey, SHELL_KEY_VADDR};
 #[cfg(feature = "board-swift_sfx14_41g")]
 use lerux_signon::for_each_preamble;
 #[cfg(feature = "board-swift_sfx14_41g")]
@@ -578,6 +580,28 @@ fn i217_worker() {
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
+const LADYBIRD: Channel = Channel::new(1);
+
+/// Hand the framebuffer to `browser_ui` and forward later keys without echo.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn open_ladybird() -> ! {
+    shell_key().post_open();
+    LADYBIRD.notify();
+    loop {
+        let byte = read_byte();
+        shell_key().post_byte(byte);
+        LADYBIRD.notify();
+    }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn shell_key() -> &'static mut ShellKey {
+    // SAFETY: the system description maps one page at `SHELL_KEY_VADDR`.
+    // This worker is the only writer, and it drops the borrow before it waits.
+    unsafe { &mut *(SHELL_KEY_VADDR as *mut ShellKey) }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
 fn dispatch_i217(line: &[u8]) {
     let line = trim(line);
     if line.is_empty() {
@@ -587,6 +611,10 @@ fn dispatch_i217(line: &[u8]) {
         say(b"err\n");
         return;
     };
+    if cmd == b"ladybird" && rest.is_empty() {
+        open_ladybird();
+    }
+    #[cfg(feature = "net-client")]
     if cmd == b"ping" && rest.is_empty() {
         say_ping(net::ping_gateway());
         return;
@@ -1159,7 +1187,10 @@ fn chosen_ssid(line: &[u8]) -> Option<([u8; 32], usize)> {
     Some((owned, name.len()))
 }
 
-#[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
+#[cfg(any(
+    feature = "board-swift_sfx14_41g",
+    all(feature = "board-pc_z97_d3h_i217", feature = "net-client")
+))]
 fn say_ping(result: net::PingResult) {
     match result {
         net::PingResult::NoAddress => say(b"ip err\n"),
@@ -2981,7 +3012,7 @@ impl Handler for HandlerImpl {
         if channels.contains(Channel::new(RX_CH)) {
             microkit_cothread_recv_ntfn(RX_CH);
         }
-        // On the I217 shell channel 2 is the transmit virtualiser, not fatfs.
+        // The I217 shell has no filesystem server.
         #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
         if channels.contains(FATFS) {
             microkit_cothread_recv_ntfn(FS_CH);

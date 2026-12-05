@@ -429,13 +429,15 @@ fn print_i217_usb() {
         "Firmware boot menu (F12) → the USB entry that says UEFI (GRUB EFI/BOOT/BOOTX64.EFI)."
     );
     println!("mb2-stub loads sel4.elf (64-bit) at 1 MiB after ExitBootServices.");
-    println!("Screen: a gray address line on black in the Intel framebuffer.");
-    println!("A painted page is the 320 by 64 bitmap under that line.");
+    println!("Screen: the Arch sign-on, gray on black, then [root@lerux ~]# .");
+    println!("Type ladybird. The browser paints one address row and the 320 by 64 page.");
     println!("The blue mode line remains when the mode record is outside 0xd0000000.");
     println!(
         "Keyboard: PS/2 in the rear combo port, or a USB HID boot keyboard on a root xHCI port."
     );
-    println!("Type an address and Enter. The load uses the I217 and request_server.");
+    println!(
+        "After ladybird, type an address and Enter. The load uses the I217 and request_server."
+    );
     println!("Console: COM1 115200 8N1 on the COMA header. This image has no serial driver.");
     println!("A QEMU boot does not show this framebuffer.");
     println!("Full procedure: docs/hardware/boards/boards.md#gigabyte-z97-d3h-install-path");

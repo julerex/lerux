@@ -1341,19 +1341,22 @@ fn e1000e_domain(place: &E1000ePlace) -> Domain {
     )
 }
 
-/// Desk I217 image: Ladybird on the e1000e queues and the Intel framebuffer.
+/// Desk I217 image: the Arch sign-on, then Ladybird on the same framebuffer.
 ///
-/// The HDMI port scans the aperture at `0xd0000000`. `browser_ui` copies the
-/// page bitmap there when the mode record names that window. `console_driver`
-/// owns the keyboard and the I217 window rewrite. It does not paint.
+/// The HDMI port scans the aperture at `0xd0000000`. `console_driver` paints
+/// the sign-on cells into that window when the mode record names it. The
+/// shell command `ladybird` notifies `browser_ui`, which then paints the
+/// address row and the page bitmap there. `console_driver` owns the keyboard
+/// and the I217 window rewrite. `request_server` stays the network client.
 ///
 /// Channel assignment gives every IRQ an id before any link. The console's
 /// keyboard pin is channel 0 and its xHCI MSI is channel 1, so the byte
-/// channel is 2 on the console and 0 on `browser_ui`. `pp` sits on
-/// `browser_ui`, the caller. Network receive and transmit on `request_server`
-/// are 1 and 2, after the request channel. The driver's rewrite call is
-/// channel 3 on both ends. `pp` sits on the driver, the caller. The console
-/// handles it. `web_content` keeps paint 0, request 1, image 2, and key 3.
+/// channel is 2 on the console and 0 on the shell. `pp` sits on the shell,
+/// the caller. The shell's notify is channel 1, and channel 0 on `browser_ui`.
+/// Network receive and transmit on `request_server` are 1 and 2, after the
+/// request channel. The driver's rewrite call is channel 3 on both ends.
+/// `pp` sits on the driver, the caller. The console handles it.
+/// `web_content` keeps paint 0, request 1, image 2, and key 3.
 fn i217_browser_image() -> Image {
     let (device_regions, driver) = e1000e_device(&E1000ePlace::Desk);
     Image {
@@ -1362,6 +1365,7 @@ fn i217_browser_image() -> Image {
             net_regions(false),
             i217_console_regions(),
             ladybird_shared_regions(),
+            vec![i217_shell_key_region()],
         ],
         domains: i217_browser_domains(driver),
         links: i217_browser_links(),
@@ -1401,6 +1405,7 @@ fn i217_browser_domains(driver: Domain) -> Vec<Domain> {
             None,
         ),
         ladybird_image_decoder_desk(),
+        i217_shell(),
         domain(
             "browser_ui",
             1,
@@ -1417,22 +1422,34 @@ fn i217_browser_links() -> Vec<Link> {
         ("net_driver", "net_virt_rx", 0),
         ("net_driver", "net_virt_tx", 1),
         ("net_virt_rx", "net_copy", 2),
-        ("console_driver", "browser_ui", 3),
-        ("web_content", "browser_ui", 4),
-        ("web_content", "request_server", 5),
-        ("net_copy", "request_server", 6),
-        ("net_virt_tx", "request_server", 7),
-        ("web_content", "image_decoder", 8),
-        ("browser_ui", "web_content", 9),
+        ("console_driver", "shell", 3),
+        ("shell", "browser_ui", 4),
+        ("web_content", "browser_ui", 5),
+        ("web_content", "request_server", 6),
+        ("net_copy", "request_server", 7),
+        ("net_virt_tx", "request_server", 8),
+        ("web_content", "image_decoder", 9),
+        ("browser_ui", "web_content", 10),
     ]);
     links[3].pp_b = true;
     links.push(Link {
         a: "console_driver",
         b: "net_driver",
         pp_b: true,
-        order: 10,
+        order: 11,
     });
     links
+}
+
+fn i217_shell() -> Domain {
+    domain(
+        "shell",
+        1,
+        None,
+        "sddf-shell.elf",
+        cached(&[lerux_ladybird_gfx::SHELL_KEY_REGION]),
+        None,
+    )
 }
 
 fn ladybird_image_decoder_desk() -> Domain {
@@ -1451,8 +1468,20 @@ fn i217_browser_ui_slots() -> Vec<Slot> {
         mmio("mode_record", "mode_record_vaddr"),
         mmio("framebuffer", "fb_vaddr"),
     ];
-    slots.extend(cached(&["ladybird_control", "ladybird_bitmap"]));
+    slots.extend(cached(&[
+        "ladybird_control",
+        "ladybird_bitmap",
+        lerux_ladybird_gfx::SHELL_KEY_REGION,
+    ]));
     slots
+}
+
+fn i217_shell_key_region() -> Region {
+    ram(
+        lerux_ladybird_gfx::SHELL_KEY_REGION,
+        0x1000,
+        lerux_ladybird_gfx::SHELL_KEY_VADDR,
+    )
 }
 
 fn i217_console_regions() -> Vec<Region> {

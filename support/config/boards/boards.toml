@@ -515,7 +515,7 @@ arch = "x86_64"
 microkit_board = "x86_64_generic"
 target = "x86_64-sel4-microkit"
 template = "net-sddf.system.template"
-pds = ["sddf-e1000e-driver", "sddf-net-virt-tx", "sddf-net-virt-rx", "sddf-net-copy", "console-driver", "sddf-web-content", "sddf-request-server", "sddf-image-decoder", "sddf-browser-ui"]
+pds = ["sddf-e1000e-driver", "sddf-net-virt-tx", "sddf-net-virt-rx", "sddf-net-copy", "console-driver", "sddf-shell", "sddf-web-content", "sddf-request-server", "sddf-image-decoder", "sddf-browser-ui"]
 ci = false
 system_vars = {}
 

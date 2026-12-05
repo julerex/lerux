@@ -26,6 +26,8 @@ use lerux_cothread::{
     microkit_cothread_init, microkit_cothread_recv_ntfn, microkit_cothread_spawn,
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use lerux_ladybird_gfx::ShellNote;
 use lerux_ladybird_gfx::{
     Bitmap, ControlPage, PixelLine, BITMAP_VADDR, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
     CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
@@ -133,8 +135,6 @@ struct HandlerImpl;
 fn init() -> HandlerImpl {
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
     install_qemu();
-    #[cfg(feature = "board-pc_z97_d3h_i217")]
-    desk::install();
     // SAFETY: `STACKS` is exclusive to this init and the spawned worker.
     let stacks = unsafe { &mut *STACKS.0.get() };
     let ptrs = core::array::from_fn(|index| stacks[index].0.as_mut_ptr());
@@ -160,7 +160,7 @@ impl Handler for HandlerImpl {
             }
         }
         #[cfg(feature = "board-pc_z97_d3h_i217")]
-        if channels.contains(Channel::new(desk::CONSOLE_CH))
+        if channels.contains(Channel::new(desk::SHELL_CH))
             || channels.contains(Channel::new(PAINT_CH))
         {
             microkit_cothread_recv_ntfn(PAINT_CH);
@@ -206,12 +206,18 @@ fn install_serial(config: &serial_client_config_t) {
 }
 
 extern "C" fn worker() {
-    #[cfg(feature = "board-pc_z97_d3h_i217")]
-    redraw();
     loop {
         microkit_cothread_wait_on_channel(PAINT_CH);
         fence(Ordering::Acquire);
         show_paint();
+        #[cfg(feature = "board-pc_z97_d3h_i217")]
+        while let Some(note) = desk::poll() {
+            match note {
+                ShellNote::Open => redraw(),
+                ShellNote::Byte(byte) => on_key(byte),
+            }
+        }
+        #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
         while let Some(byte) = try_rx() {
             on_key(byte);
         }
@@ -438,20 +444,14 @@ fn rx() -> &'static serial_queue_handle_t {
     unsafe { (*RX.0.get()).assume_init_ref() }
 }
 
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn try_rx() -> Option<u8> {
-    #[cfg(feature = "board-pc_z97_d3h_i217")]
-    {
-        desk::try_key()
-    }
-    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
-    {
-        let mut byte = 0;
-        // SAFETY: `rx` is this client's mapped receive queue. This worker consumes it.
-        if unsafe { serial_dequeue(rx(), &mut byte) } == 0 {
-            Some(byte)
-        } else {
-            None
-        }
+    let mut byte = 0;
+    // SAFETY: `rx` is this client's mapped receive queue. This worker consumes it.
+    if unsafe { serial_dequeue(rx(), &mut byte) } == 0 {
+        Some(byte)
+    } else {
+        None
     }
 }
 

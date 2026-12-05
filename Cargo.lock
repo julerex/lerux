@@ -2130,14 +2130,12 @@ dependencies = [
 name = "sddf-browser-ui"
 version = "0.1.0"
 dependencies = [
- "embedded-hal-nb",
  "lerux-cothread",
  "lerux-desk",
  "lerux-image",
  "lerux-ladybird-gfx",
  "lerux-sddf",
  "sel4-microkit",
- "sel4-microkit-driver-adapters",
 ]
 
 [[package]]
@@ -2359,6 +2357,7 @@ dependencies = [
  "lerux-cothread",
  "lerux-image",
  "lerux-iwctl",
+ "lerux-ladybird-gfx",
  "lerux-machine",
  "lerux-posix",
  "lerux-rescue",

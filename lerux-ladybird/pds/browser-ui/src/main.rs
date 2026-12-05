@@ -211,10 +211,17 @@ extern "C" fn worker() {
         fence(Ordering::Acquire);
         show_paint();
         #[cfg(feature = "board-pc_z97_d3h_i217")]
-        while let Some(note) = desk::poll() {
-            match note {
-                ShellNote::Open => redraw(),
-                ShellNote::Byte(byte) => on_key(byte),
+        {
+            let mut forwarded = false;
+            while let Some(note) = desk::poll() {
+                forwarded = true;
+                match note {
+                    ShellNote::Open => redraw(),
+                    ShellNote::Byte(byte) => on_key(byte),
+                }
+            }
+            if forwarded {
+                desk::wake_shell();
             }
         }
         #[cfg(not(feature = "board-pc_z97_d3h_i217"))]

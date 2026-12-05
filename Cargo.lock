@@ -400,6 +400,7 @@ dependencies = [
  "heapless",
  "lerux-desk",
  "lerux-driver-protocols",
+ "lerux-ladybird-gfx",
  "lerux-logging",
  "lerux-machine",
  "lerux-signon",

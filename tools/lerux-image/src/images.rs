@@ -1496,7 +1496,7 @@ fn i217_console_regions() -> Vec<Region> {
 }
 
 fn i217_console_slots() -> Vec<Slot> {
-    vec![
+    let mut slots = vec![
         mmio("vga_text", "vga_text_vaddr"),
         mmio("mode_record", "mode_record_vaddr"),
         mmio("framebuffer", "fb_vaddr"),
@@ -1521,7 +1521,9 @@ fn i217_console_slots() -> Vec<Slot> {
             "kbd_cmd_ioport_addr",
         )),
         Slot::Port(pci_console_config_port()),
-    ]
+    ];
+    slots.extend(cached(&[lerux_ladybird_gfx::SHELL_KEY_REGION]));
+    slots
 }
 
 fn console_port(

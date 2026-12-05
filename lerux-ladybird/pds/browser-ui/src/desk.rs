@@ -4,7 +4,7 @@
 //! that buffer, paints one address row, and copies the shared page bitmap
 //! under it. The shell forwards later keys through the shared note page.
 
-use sel4_microkit::memory_region_symbol;
+use sel4_microkit::{memory_region_symbol, Channel};
 
 use lerux_desk::{desk_gop_paint, fill_background, paint_text_row, Pen};
 use lerux_ladybird_gfx::{
@@ -14,9 +14,14 @@ use lerux_ladybird_gfx::{
 /// Shell notify. The console link is channel 0 on the shell, so this end is 0.
 pub const SHELL_CH: usize = 0;
 
+/// The shell waits on its end of this channel when the ring is full.
+pub fn wake_shell() {
+    Channel::new(SHELL_CH).notify();
+}
+
 pub fn poll() -> Option<ShellNote> {
     // SAFETY: the system description maps one page at `SHELL_KEY_VADDR`.
-    // The shell writes a note, notifies, and blocks before this worker runs.
+    // The shell publishes notes with a release store, then notifies.
     let page = unsafe { &mut *(SHELL_KEY_VADDR as *mut ShellKey) };
     page.take()
 }

@@ -583,14 +583,28 @@ fn i217_worker() {
 const LADYBIRD: Channel = Channel::new(1);
 
 /// Hand the framebuffer to `browser_ui` and forward later keys without echo.
+///
+/// A queued console byte does not block, so each note stays in the ring until
+/// `browser_ui` takes it. A full ring waits for that take before the next post.
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn open_ladybird() -> ! {
-    shell_key().post_open();
-    LADYBIRD.notify();
+    shell_key().hand_framebuffer();
+    post_note(ShellKey::try_post_open);
     loop {
         let byte = read_byte();
-        shell_key().post_byte(byte);
+        post_note(|page| page.try_post_byte(byte));
+    }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn post_note(mut post: impl FnMut(&mut ShellKey) -> bool) {
+    loop {
+        if post(shell_key()) {
+            LADYBIRD.notify();
+            return;
+        }
         LADYBIRD.notify();
+        microkit_cothread_wait_on_channel(LADYBIRD.index());
     }
 }
 
@@ -3007,6 +3021,10 @@ impl Handler for HandlerImpl {
         #[cfg(feature = "console-out")]
         if channels.contains(SERIAL_DRIVER) {
             microkit_cothread_recv_ntfn(SERIAL_DRIVER.index());
+        }
+        #[cfg(feature = "board-pc_z97_d3h_i217")]
+        if channels.contains(LADYBIRD) {
+            microkit_cothread_recv_ntfn(LADYBIRD.index());
         }
         #[cfg(not(feature = "console-out"))]
         if channels.contains(Channel::new(RX_CH)) {

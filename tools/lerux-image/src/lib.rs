@@ -553,6 +553,8 @@ mod tests {
         assert!(ui.contains("mr=\"ladybird_shell_key\""));
         assert!(!ui.contains("gpu_client"));
         assert!(!ui.contains("e1000e_regs"));
+        let console = pd_block(xml, "console_driver");
+        assert!(console.contains("mr=\"ladybird_shell_key\""));
         let shell = pd_block(xml, "shell");
         assert!(shell.contains("mr=\"ladybird_shell_key\""));
         assert!(!shell.contains("mr=\"framebuffer\""));

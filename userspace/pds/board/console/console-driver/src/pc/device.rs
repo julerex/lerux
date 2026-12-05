@@ -19,6 +19,8 @@ use lerux_desk::{desk_gop_paint, fill_background, paint_cell, paint_underline, P
 use lerux_desk::{
     fill_background, paint_cell, paint_underline, panel_mode, Pen, BROWSER_HOLD, FRAMEBUFFER_BYTES,
 };
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use lerux_ladybird_gfx::{ShellKey, SHELL_KEY_VADDR};
 
 use crate::screen::Screen;
 #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
@@ -73,6 +75,8 @@ struct Gop {
     green: u8,
     blue: u8,
     cursor: Cell<Option<usize>>,
+    /// Set once `ladybird` has handed this buffer to `browser_ui`.
+    handed: Cell<bool>,
 }
 
 /// CRTC index/data and the two i8042 ports. Each range has its own cap.
@@ -387,7 +391,7 @@ impl Device {
         let Some(gop) = &self.gop else {
             return;
         };
-        if index >= CELLS {
+        if framebuffer_handed_off(gop) || index >= CELLS {
             return;
         }
         // SAFETY: `gop_from_system` checked `offset + len` against the mapped
@@ -408,6 +412,9 @@ impl Device {
         let Some(gop) = &self.gop else {
             return;
         };
+        if framebuffer_handed_off(gop) {
+            return;
+        }
         let next = screen.cursor_index();
         let page = screen.page();
         if let Some(prev) = gop.cursor.replace(Some(next))
@@ -477,7 +484,30 @@ fn gop_from_system() -> Option<Gop> {
         green: paint.green,
         blue: paint.blue,
         cursor: Cell::new(None),
+        handed: Cell::new(false),
     })
+}
+
+/// True after `ladybird`. The first true load is cached for later cells.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn framebuffer_handed_off(gop: &Gop) -> bool {
+    if gop.handed.get() {
+        return true;
+    }
+    if !shell_key_handed_off() {
+        return false;
+    }
+    gop.handed.set(true);
+    true
+}
+
+/// The shell release-stores this when `ladybird` starts.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn shell_key_handed_off() -> bool {
+    // SAFETY: the desk image maps one page at `SHELL_KEY_VADDR`. The shell is
+    // the only writer of the handoff word. This runs on the root.
+    let page = unsafe { &*(SHELL_KEY_VADDR as *const ShellKey) };
+    page.browser_owns_framebuffer()
 }
 
 #[cfg(feature = "board-swift_sfx14_41g")]

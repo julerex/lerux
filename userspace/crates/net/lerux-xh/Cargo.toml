@@ -1,0 +1,11 @@
+[package]
+name = "lerux-xh"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Short Hypertext Transfer Protocol line for the fetch shell"
+
+[lints]
+workspace = true
+
+[dependencies]

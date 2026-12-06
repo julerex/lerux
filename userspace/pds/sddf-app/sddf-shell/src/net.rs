@@ -1,5 +1,6 @@
 //! Dynamic Host Configuration Protocol, one Transmission Control Protocol
-//! socket, and a Transport Layer Security fetch of the host fixture.
+//! socket, a Transport Layer Security fetch of the host fixture, and the
+//! same exchange for one `xh` line.
 //!
 //! The browser image also queries `host` on the fixed resolver and follows
 //! one relative redirect. The worker owns the stack. `fetch_body` does not
@@ -234,6 +235,104 @@ pub fn chat_echo(out: &mut [u8]) -> Result<usize, ()> {
     })();
     let _ = sockets.close(fd);
     result
+}
+
+/// One secure request. The gateway is `10.0.2.2`, the same peer `fetch` uses.
+///
+/// # Errors
+///
+/// Returns an error when the socket, the handshake, or the body does not finish.
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+pub fn xh_https(port: u16, request: &[u8], out: &mut [u8]) -> Result<usize, ()> {
+    let sockets = sockets()?;
+    let fd = sockets.socket().map_err(|_| ())?;
+    let result = tls_exchange(sockets, fd, port, request, out);
+    let _ = sockets.close(fd);
+    result
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn tls_exchange(
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    port: u16,
+    request: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ()> {
+    sockets
+        .connect(fd, GATEWAY.octets(), port)
+        .map_err(|_| ())?;
+    let mut raw = [0u8; 1024];
+    let n = http_exchange(sockets, fd, request, &mut raw)?;
+    copy_body(&raw[..n], out).ok_or(())
+}
+
+/// One plain request on a single socket, the same shape as `chat`.
+///
+/// # Errors
+///
+/// Returns an error when the socket or the response body does not finish.
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+pub fn xh_http(addr: [u8; 4], port: u16, request: &[u8], out: &mut [u8]) -> Result<usize, ()> {
+    let sockets = sockets()?;
+    let fd = sockets.socket().map_err(|_| ())?;
+    let result = plain_exchange(sockets, fd, addr, port, request, out);
+    let _ = sockets.close(fd);
+    result
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn plain_exchange(
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    addr: [u8; 4],
+    port: u16,
+    request: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ()> {
+    sockets.connect(fd, addr, port).map_err(|_| ())?;
+    sockets.send(fd, request).map_err(|_| ())?;
+    let mut raw = [0u8; 1024];
+    let n = read_response(sockets, fd, &mut raw)?;
+    copy_body(&raw[..n], out).ok_or(())
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn read_response(sockets: &mut Sockets<Stack>, fd: SockFd, raw: &mut [u8]) -> Result<usize, ()> {
+    let mut len = 0usize;
+    loop {
+        if response_ready(&raw[..len]) {
+            return Ok(len);
+        }
+        if len == raw.len() {
+            return Err(());
+        }
+        let n = sockets.recv(fd, &mut raw[len..]).map_err(|_| ())?;
+        if n == 0 {
+            return Err(());
+        }
+        len += n;
+    }
 }
 
 fn map() -> &'static Map {

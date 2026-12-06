@@ -293,6 +293,12 @@ use lerux_sddf::{
     serial_image::{self, CLIENT_RX_CHANNEL, CLIENT_TX_CHANNEL},
     LIONS_FS_MAGIC, SDDF_SERIAL_MAGIC,
 };
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+use lerux_xh::{parse, write_request, Call, Dest};
 
 #[cfg(not(feature = "console-out"))]
 use lerux_sddf::{
@@ -1311,6 +1317,7 @@ fn dispatch_daily(cmd: &[u8], rest: &[u8]) -> bool {
         b"fetch" => cmd_fetch_shared(rest),
         b"cert" => cmd_cert_shared(rest),
         b"chat" => cmd_chat_shared(rest),
+        b"xh" => cmd_xh_shared(rest),
         _ => return false,
     }
     true
@@ -1379,6 +1386,33 @@ fn cmd_chat_shared(rest: &[u8]) {
     {
         let _ = rest;
         say(b"chat err\n");
+    }
+}
+
+/// `xh GET|POST` then the address, optional `Name:Value` headers, and one
+/// `name=value` body on `POST`.
+///
+/// A secure address reuses the fetch session. A plain address reuses one
+/// chat socket. The response body is written to the serial console.
+#[cfg(not(any(
+    feature = "board-qemu_virt_aarch64_browser_sddf",
+    feature = "board-qemu_virt_riscv64_browser_sddf"
+)))]
+fn cmd_xh_shared(rest: &[u8]) {
+    #[cfg(any(
+        feature = "board-qemu_virt_aarch64_fetch_sddf",
+        feature = "board-qemu_virt_riscv64_fetch_sddf",
+        feature = "board-x86_64_generic_fetch_sddf"
+    ))]
+    cmd_xh(rest);
+    #[cfg(not(any(
+        feature = "board-qemu_virt_aarch64_fetch_sddf",
+        feature = "board-qemu_virt_riscv64_fetch_sddf",
+        feature = "board-x86_64_generic_fetch_sddf"
+    )))]
+    {
+        let _ = rest;
+        say(b"xh err\n");
     }
 }
 
@@ -2265,6 +2299,52 @@ fn cmd_chat(rest: &[u8]) {
     };
     let echoed = n >= 4 && buf[..n].windows(4).any(|window| window == b"chat");
     reply(echoed, b"chat ok\n", b"chat err\n");
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn cmd_xh(rest: &[u8]) {
+    let Ok(call) = parse(rest) else {
+        say(b"xh err\n");
+        return;
+    };
+    let mut request = [0u8; lerux_xh::REQUEST_MAX];
+    let Ok(nreq) = write_request(&call, &mut request) else {
+        say(b"xh err\n");
+        return;
+    };
+    let mut body = [0u8; 512];
+    match exchange(&call, &request[..nreq], &mut body) {
+        Ok(n) => print_body(&body[..n]),
+        Err(()) => say(b"xh err\n"),
+    }
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn exchange(call: &Call, request: &[u8], body: &mut [u8]) -> Result<usize, ()> {
+    match call.dest() {
+        Dest::Https { port } => net::xh_https(port, request, body),
+        Dest::Http { addr, port } => net::xh_http(addr, port, request, body),
+    }
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn print_body(body: &[u8]) {
+    say(body);
+    if body.last() != Some(&b'\n') {
+        say(b"\n");
+    }
 }
 
 #[cfg(not(any(

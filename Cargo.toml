@@ -70,6 +70,7 @@ members = [
     "userspace/crates/web/lerux-rescue",
     "userspace/crates/platform/lerux-gate",
     "userspace/crates/net/lerux-posix",
+    "userspace/crates/net/lerux-xh",
     "userspace/pds/demo/debug-handler",
     "userspace/pds/demo/crash-demo",
     "userspace/crates/virtio/lerux-virtio-hal",

@@ -83,6 +83,9 @@ jobs:
   verify-anneal-ring:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # Release downloads answer unauthenticated clients with HTTP 504.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 

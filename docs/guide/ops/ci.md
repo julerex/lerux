@@ -9,11 +9,13 @@ GitHub Actions workflow: [`.github/workflows/rust.yml`](../../../.github/workflo
 3. **check-pd** — `just check-pd` (cross-target clippy on PD + shared userspace crates; needs SDK artifact).
 4. **smoke** — 20 parallel matrix jobs; each restores SDK artifact and per-job `build/` cache. Serial captures land in `build/smoke-logs/` and upload as `smoke-serial-<id>` (Phase 57).
 5. **verify-ring** — `just verify-ring`. Proves `lerux-ring` with the pinned Verus release. Runs in parallel with check and does not need the SDK. Its target directory is `build/verus`.
+6. **verify-anneal-ring** — `just verify-anneal-ring`. Proves the plain `lerux-ring` counters with Anneal 0.2.0-alpha.16. Runs in parallel with check and does not need the SDK. The toolchain cache is `deps/anneal`. The receipt is `build/anneal/lerux-ring.receipt.json`.
 
 ```mermaid
 flowchart LR
   check[check job]
   verifyRing[verify-ring job]
+  verifyAnneal[verify-anneal-ring job]
   sdk[sdk job]
   checkPd[check-pd job]
   smoke[smoke matrix x20]

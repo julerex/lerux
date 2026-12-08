@@ -5,9 +5,7 @@
 
 use sel4::with_ipc_buffer_mut;
 
-use lerux_machine::e1000e::{
-    i217_map, I217_REVISION, I217_SUBSYSTEM, I217_V, REGISTER_BAR, REGISTER_BAR_SIZE,
-};
+use lerux_machine::e1000e::{i217_map, UnclaimedNic, REGISTER_BAR, REGISTER_BAR_SIZE};
 
 const PCI_VENDOR: u8 = 0x00;
 const PCI_REVISION: u8 = 0x08;
@@ -41,9 +39,15 @@ impl Pci {
         let device = (id >> 16) as u16;
         let subsystem_vendor = (subsystem & 0xffff) as u16;
         let subsystem_device = (subsystem >> 16) as u16;
-        (vendor, device) == I217_V
-            && (revision & 0xff) as u8 == I217_REVISION
-            && (subsystem_vendor, subsystem_device) == I217_SUBSYSTEM
+        UnclaimedNic::i217()
+            .claim_i217(
+                vendor,
+                device,
+                (revision & 0xff) as u8,
+                subsystem_vendor,
+                subsystem_device,
+            )
+            .is_ok()
     }
 
     fn write_window(&self) -> bool {

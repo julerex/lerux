@@ -1,9 +1,9 @@
 use core::ptr;
 
 use lerux_machine::{
-    msi_data, port_may_issue, task_file_recovery, transfer_done, unfinished_recovery, AhciMap,
-    AtaModel, Claimed, PortStep, Unclaimed, AHCI_IOAPIC_VECTOR, ATA_MODEL_BYTES, ATA_MODEL_OFFSET,
-    MSI_ADDRESS, TFD_ERR,
+    command_port, msi_data, port_base, port_may_issue, task_file_recovery, transfer_done,
+    unfinished_recovery, AhciMap, AtaModel, Claimed, PortStep, Unclaimed, AHCI_IOAPIC_VECTOR,
+    ATA_MODEL_BYTES, ATA_MODEL_OFFSET, MSI_ADDRESS, TFD_ERR,
 };
 #[cfg(not(feature = "board-x86_64_generic_fetch_native"))]
 use sel4::with_ipc_buffer_mut;
@@ -20,18 +20,18 @@ const GHC: u32 = 0x04;
 const IS: u32 = 0x08;
 const PI: u32 = 0x0c;
 
-const PORT0: u32 = 0x100;
-const PX_CLB: u32 = PORT0;
-const PX_CLBU: u32 = PORT0 + 0x04;
-const PX_FB: u32 = PORT0 + 0x08;
-const PX_FBU: u32 = PORT0 + 0x0c;
-const PX_IS: u32 = PORT0 + 0x10;
-const PX_IE: u32 = PORT0 + 0x14;
-const PX_CMD: u32 = PORT0 + 0x18;
-const PX_TFD: u32 = PORT0 + 0x20;
-const PX_SSTS: u32 = PORT0 + 0x28;
-const PX_SERR: u32 = PORT0 + 0x30;
-const PX_CI: u32 = PORT0 + 0x38;
+/// Offsets within one port register block. [`Port::base`] is port 0 or the spare.
+const PX_CLB: u32 = 0x00;
+const PX_CLBU: u32 = 0x04;
+const PX_FB: u32 = 0x08;
+const PX_FBU: u32 = 0x0c;
+const PX_IS: u32 = 0x10;
+const PX_IE: u32 = 0x14;
+const PX_CMD: u32 = 0x18;
+const PX_TFD: u32 = 0x20;
+const PX_SSTS: u32 = 0x28;
+const PX_SERR: u32 = 0x30;
+const PX_CI: u32 = 0x38;
 
 const CMD_LIST_OFF: u32 = 0x0;
 const RX_FIS_OFF: u32 = 0x400;
@@ -88,11 +88,28 @@ struct HbaPrdtEntry {
 
 pub struct Engine {
     abar: usize,
+    port_base: u32,
     dma_vaddr: usize,
     dma_paddr: u64,
     capacity_blocks: u64,
     claimed: Claimed,
     model: AtaModel,
+}
+
+#[derive(Clone, Copy)]
+struct Port {
+    abar: usize,
+    base: u32,
+}
+
+impl Port {
+    fn read(self, off: u32) -> u32 {
+        read_u32(self.abar, self.base + off)
+    }
+
+    fn write(self, off: u32, value: u32) {
+        write_u32(self.abar, self.base + off, value);
+    }
 }
 
 #[derive(Debug)]
@@ -106,17 +123,25 @@ impl Engine {
         let abar = usize::try_from(map.abar_vaddr).expect("abar vaddr");
         let dma_vaddr = usize::try_from(map.dma_vaddr).expect("dma vaddr");
         let dma_phys = map.dma_paddr.value();
-        init_host(abar, dma_phys)?;
-        let (capacity_sectors, model) = identify_device(abar, dma_vaddr, dma_phys)?;
+        let port = init_host(abar, dma_phys)?;
+        let (capacity_sectors, model) = identify_device(port, dma_vaddr, dma_phys)?;
         let capacity_blocks = capacity_sectors / SECTORS_PER_TRANSFER_BLOCK;
         Ok(Self {
             abar,
+            port_base: port.base,
             dma_vaddr,
             dma_paddr: dma_phys,
             capacity_blocks,
             claimed,
             model,
         })
+    }
+
+    fn port(&self) -> Port {
+        Port {
+            abar: self.abar,
+            base: self.port_base,
+        }
     }
 
     pub fn capacity_blocks(&self) -> u64 {
@@ -144,7 +169,7 @@ impl Engine {
             return Err(());
         }
         run_dma(
-            self.abar,
+            self.port(),
             self.dma_vaddr,
             self.dma_paddr,
             ata(false, SMART_LBA, 1, ATA_CMD_SMART, ATA_SMART_READ),
@@ -161,8 +186,9 @@ impl Engine {
     }
 
     pub fn ack(&self) {
-        let port_is = read_u32(self.abar, PX_IS);
-        write_u32(self.abar, PX_IS, port_is);
+        let port = self.port();
+        let port_is = port.read(PX_IS);
+        port.write(PX_IS, port_is);
         let global = read_u32(self.abar, IS);
         write_u32(self.abar, IS, global);
     }
@@ -205,7 +231,7 @@ impl Engine {
         let sectors = u16::try_from(chunk / 512).expect("chunk is sector-aligned");
         if read {
             run_dma(
-                self.abar,
+                self.port(),
                 self.dma_vaddr,
                 self.dma_paddr,
                 ata(false, lba, sectors, ATA_CMD_READ_DMA_EXT, 0),
@@ -228,7 +254,7 @@ impl Engine {
                 );
             }
             run_dma(
-                self.abar,
+                self.port(),
                 self.dma_vaddr,
                 self.dma_paddr,
                 ata(true, lba, sectors, ATA_CMD_WRITE_DMA_EXT, 0),
@@ -408,7 +434,7 @@ fn write_u32(abar: usize, off: u32, value: u32) {
     unsafe { ptr::write_volatile((abar + off as usize) as *mut u32, value) }
 }
 
-fn init_host(abar: usize, dma_paddr: u64) -> Result<(), OpenError> {
+fn init_host(abar: usize, dma_paddr: u64) -> Result<Port, OpenError> {
     write_u32(abar, GHC, read_u32(abar, GHC) | 1);
     for _ in 0..PXCI_POLL {
         if read_u32(abar, GHC) & 1 == 0 {
@@ -420,47 +446,51 @@ fn init_host(abar: usize, dma_paddr: u64) -> Result<(), OpenError> {
         return Err(OpenError);
     }
     write_u32(abar, GHC, read_u32(abar, GHC) | (1 << 31) | (1 << 1));
-    if read_u32(abar, PI) & 1 == 0 {
+    let Some(index) = command_port(read_u32(abar, PI)) else {
         return Err(OpenError);
-    }
-    stop_port(abar);
+    };
+    let port = Port {
+        abar,
+        base: port_base(index),
+    };
+    stop_port(port);
     let clb = u32::try_from(dma_paddr + u64::from(CMD_LIST_OFF)).expect("clb paddr");
     let fb = u32::try_from(dma_paddr + u64::from(RX_FIS_OFF)).expect("fb paddr");
-    write_u32(abar, PX_CLB, clb);
-    write_u32(abar, PX_CLBU, 0);
-    write_u32(abar, PX_FB, fb);
-    write_u32(abar, PX_FBU, 0);
-    write_u32(abar, PX_SERR, read_u32(abar, PX_SERR));
-    write_u32(abar, PX_IS, read_u32(abar, PX_IS));
+    port.write(PX_CLB, clb);
+    port.write(PX_CLBU, 0);
+    port.write(PX_FB, fb);
+    port.write(PX_FBU, 0);
+    port.write(PX_SERR, port.read(PX_SERR));
+    port.write(PX_IS, port.read(PX_IS));
     // Staggered spin-up keeps the link down until software requests it.
     if read_u32(abar, 0) & (1 << 27) != 0 {
-        write_u32(abar, PX_CMD, read_u32(abar, PX_CMD) | (1 << 1));
+        port.write(PX_CMD, port.read(PX_CMD) | (1 << 1));
     }
     for _ in 0..PXCI_POLL {
-        if read_u32(abar, PX_SSTS) & 0xf == 0x3 {
+        if port.read(PX_SSTS) & 0xf == 0x3 {
             break;
         }
         core::hint::spin_loop();
     }
-    if !start_port(abar) {
+    if !start_port(port) {
         return Err(OpenError);
     }
     // Device-to-host register FIS, PIO setup, and DMA setup. The global enable is useless alone.
-    write_u32(abar, PX_IE, 0x3f);
-    Ok(())
+    port.write(PX_IE, 0x3f);
+    Ok(port)
 }
 
-fn start_port(abar: usize) -> bool {
-    write_u32(abar, PX_CMD, read_u32(abar, PX_CMD) | (1 << 4));
+fn start_port(port: Port) -> bool {
+    port.write(PX_CMD, port.read(PX_CMD) | (1 << 4));
     for _ in 0..PXCI_POLL {
-        if read_u32(abar, PX_CMD) & (1 << 14) != 0 {
+        if port.read(PX_CMD) & (1 << 14) != 0 {
             break;
         }
         core::hint::spin_loop();
     }
-    write_u32(abar, PX_CMD, read_u32(abar, PX_CMD) | 1);
+    port.write(PX_CMD, port.read(PX_CMD) | 1);
     for _ in 0..PXCI_POLL {
-        if read_u32(abar, PX_CMD) & (1 << 15) != 0 {
+        if port.read(PX_CMD) & (1 << 15) != 0 {
             return true;
         }
         core::hint::spin_loop();
@@ -468,10 +498,10 @@ fn start_port(abar: usize) -> bool {
     false
 }
 
-fn stop_port(abar: usize) {
-    write_u32(abar, PX_CMD, read_u32(abar, PX_CMD) & !(1 | (1 << 4)));
+fn stop_port(port: Port) {
+    port.write(PX_CMD, port.read(PX_CMD) & !(1 | (1 << 4)));
     for _ in 0..PXCI_POLL {
-        let cmd = read_u32(abar, PX_CMD);
+        let cmd = port.read(PX_CMD);
         if cmd & ((1 << 14) | (1 << 15)) == 0 {
             return;
         }
@@ -480,12 +510,12 @@ fn stop_port(abar: usize) {
 }
 
 fn identify_device(
-    abar: usize,
+    port: Port,
     dma_vaddr: usize,
     dma_phys: u64,
 ) -> Result<(u64, AtaModel), OpenError> {
     if run_dma(
-        abar,
+        port,
         dma_vaddr,
         dma_phys,
         ata(false, 0, 1, ATA_CMD_IDENTIFY, 0),
@@ -522,50 +552,50 @@ fn identify_device(
     Ok((sectors, model))
 }
 
-fn run_dma(abar: usize, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<(), ()> {
+fn run_dma(port: Port, dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd) -> Result<(), ()> {
     // A stopped port with BSY, DRQ, or an outstanding slot must not be started.
     // The slot bit survives clearing ST, so a start would issue that command again.
-    if read_u32(abar, PX_CMD) & (1 << 15) == 0
-        && (!port_may_issue(read_u32(abar, PX_CI), read_u32(abar, PX_TFD)) || !start_port(abar))
+    if port.read(PX_CMD) & (1 << 15) == 0
+        && (!port_may_issue(port.read(PX_CI), port.read(PX_TFD)) || !start_port(port))
     {
         return Err(());
     }
     let byte_count = usize::from(cmd.sectors) * 512;
     build_command(dma_vaddr, dma_phys, cmd, byte_count);
-    write_u32(abar, PX_CI, 1);
-    if !poll_pxci(abar) {
-        recover_unfinished(abar);
+    port.write(PX_CI, 1);
+    if !poll_pxci(port) {
+        recover_unfinished(port);
         return Err(());
     }
-    let tfd = read_u32(abar, PX_TFD);
+    let tfd = port.read(PX_TFD);
     if tfd & TFD_ERR != 0 {
-        recover_task_file(abar, tfd);
+        recover_task_file(port, tfd);
         return Err(());
     }
     Ok(())
 }
 
-fn recover_unfinished(abar: usize) {
-    let ci = read_u32(abar, PX_CI);
-    let tfd = read_u32(abar, PX_TFD);
+fn recover_unfinished(port: Port) {
+    let ci = port.read(PX_CI);
+    let tfd = port.read(PX_TFD);
     // A timeout still has the slot bit set. Stopping the port does not clear
     // it, so this recovery does not start the port.
-    apply_recovery(abar, unfinished_recovery(ci, tfd));
+    apply_recovery(port, unfinished_recovery(ci, tfd));
 }
 
-fn recover_task_file(abar: usize, tfd: u32) {
-    apply_recovery(abar, task_file_recovery(tfd));
+fn recover_task_file(port: Port, tfd: u32) {
+    apply_recovery(port, task_file_recovery(tfd));
 }
 
-fn apply_recovery(abar: usize, steps: &[PortStep]) {
+fn apply_recovery(port: Port, steps: &[PortStep]) {
     for step in steps {
         match step {
-            PortStep::Stop => stop_port(abar),
-            PortStep::ClearSerr => write_u32(abar, PX_SERR, read_u32(abar, PX_SERR)),
-            PortStep::ClearIs => write_u32(abar, PX_IS, read_u32(abar, PX_IS)),
-            PortStep::ClearGlobalIs => write_u32(abar, IS, read_u32(abar, IS)),
+            PortStep::Stop => stop_port(port),
+            PortStep::ClearSerr => port.write(PX_SERR, port.read(PX_SERR)),
+            PortStep::ClearIs => port.write(PX_IS, port.read(PX_IS)),
+            PortStep::ClearGlobalIs => write_u32(port.abar, IS, read_u32(port.abar, IS)),
             PortStep::Start => {
-                let _ = start_port(abar);
+                let _ = start_port(port);
             }
         }
     }
@@ -618,16 +648,16 @@ fn build_command(dma_vaddr: usize, dma_phys: u64, cmd: DmaCmd, byte_count: usize
     }
 }
 
-fn poll_pxci(abar: usize) -> bool {
+fn poll_pxci(port: Port) -> bool {
     for _ in 0..PXCI_POLL {
-        let ci = read_u32(abar, PX_CI);
+        let ci = port.read(PX_CI);
         if ci & 1 != 0 {
             core::hint::spin_loop();
             continue;
         }
         // PIO data-in leaves DRQ set in the PIO Setup shadow. That transfer
         // is done when BSY and ERR are clear. BSY still set is not a timeout.
-        return transfer_done(ci, read_u32(abar, PX_TFD));
+        return transfer_done(ci, port.read(PX_TFD));
     }
     false
 }

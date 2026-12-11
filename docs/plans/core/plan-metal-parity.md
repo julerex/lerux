@@ -187,7 +187,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 ## Milestone 4 — Host rolling image
 
-**Status:** not started.
+**Status:** in review. `upgrade_writes_pin_and_loader_sha256` wrote the pin and `loader.img.sha256`. `rolling_boards_have_a_flash_line` found a flash line for each rolling board. [`boards.md`](../../hardware/boards/boards.md) states build, verify, write, and boot for the Swift, the Z97, and the Pi, and each of those pages says the guest cannot install a package.
 
 **Arch capability.** `pacman -Syu` is a rolling update. On lerux the update is a host pin plus a rebuild of `loader.img`, not a package installed inside the guest. Phase 55 and track C of phase 60 built the commands. This milestone makes the three board install pages say the same sequence.
 

@@ -1,6 +1,6 @@
 # PLAN — Arch parity on the real boards
 
-Last updated: 2026-11-14.
+Last updated: 2026-12-08.
 
 This is the living checklist for the three machines that already have a lerux image. It does not replace the historical phases. Phases 50–60 stay in [`plan-arch.md`](plan-arch.md). The LionsOS rewrite stays in [`plan-lionsos.md`](plan-lionsos.md). The Ladybird engine stays in [`../lerux-ladybird/PLAN.md`](../../../lerux-ladybird/PLAN.md). The Swift radio sequence stays in [`plan-swift-wifi.md`](../radio/plan-swift-wifi.md).
 
@@ -42,7 +42,7 @@ The Swift panel has shown the mode line, the menu, and the six PCI lines (LionsO
 
 The Z97 QEMU console runs the menu and `maths` (`just test-x86-console`). Host profiles and `lerux package search|install|remove|upgrade` already exist from phases 55 and 60. Image digests (`loader.img.sha256`, `lerux digest`, `lerux verify-image`) already exist as a host-side track.
 
-The live filesystem is still the LionsOS FAT server, not the deleted postcard `fs-server`. A path is one 8.3 component in the root, or an optional leading slash and exactly two 8.3 components opened read-only. A nested create or write is rejected. One file is open. A write starts at offset 0 and is at most 512 bytes. After format, `fatfs` creates `CONFIG/HOSTNAME` with the bytes `lerux` when that file is missing. That is not a home directory.
+The live filesystem is the LionsOS FAT server. A path is 8.3 components separated by `/`. `.`, an empty path, and `/` name the root. Four files can be open. A write may start at a non-zero offset, may cross a 512-byte sector, and stays within 32 KiB. After format, `fatfs` creates `CONFIG/HOSTNAME` with the bytes `lerux` when that file is missing. Milestone 1 is the scripted proof of that tree on QEMU.
 
 ## Shared role set
 
@@ -107,7 +107,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 ## Milestone 1 — Filesystem that can hold a home directory
 
-**Status:** not started.
+**Status:** in review. `just test-fs-sddf` and `just test-x86-ahci` created `H/D`, wrote 524 bytes, read `TAIL`, renamed the file, and removed the empty directory. The 8.3 root lines passed. The AHCI boot printed `ahci: 8086:2922 QEMU HARDDISK` and `ahci: port 0`.
 
 **Arch capability.** A home directory is a tree of named files larger than one sector. Arch assumes `mkdir`, nested paths, rename, remove, and files big enough for a page or an edit buffer. The current FAT server is a smoke volume: 8.3 names, one open file, and a 512-byte write from offset 0.
 

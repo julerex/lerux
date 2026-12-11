@@ -31,6 +31,9 @@ pub const SMOKE_CA_DER: &[u8] = include_bytes!(concat!(
 
 /// Fixed unix time inside the smoke-cert validity window (2026-08-15–2036).
 const SMOKE_UNIX_TIME: u64 = 1_790_000_000;
+/// 2026-12-11T12:00:00Z. A public leaf is short, and this image has no clock.
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+const PUBLIC_UNIX_TIME: u64 = 1_796_990_400;
 
 const OUT_BUF: usize = 16_640;
 
@@ -69,19 +72,22 @@ impl ClientSession {
     pub fn new(server_name: &str) -> Result<Self, TlsError> {
         #[cfg(target_os = "none")]
         install_rng();
+        session_from(client_config()?, server_name)
+    }
 
-        let config = client_config()?;
-        let name = ServerName::try_from(server_name)
-            .map_err(|_| TlsError)?
-            .to_owned();
-        let conn = UnbufferedClientConnection::new(config, name).map_err(|_| TlsError)?;
-        Ok(Self {
-            conn,
-            incoming: Vec::new(),
-            outgoing: Vec::new(),
-            plaintext: Vec::new(),
-            connected: false,
-        })
+    /// A session that trusts the Mozilla roots and not the smoke authority.
+    ///
+    /// `xh` uses this for a name other than `host`. `fetch` keeps [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TlsError`] when `server_name` is not a server name, or the
+    /// client config or connection cannot be built.
+    #[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+    pub fn with_public_roots(server_name: &str) -> Result<Self, TlsError> {
+        #[cfg(target_os = "none")]
+        install_rng();
+        session_from(public_config()?, server_name)
     }
 
     pub fn feed_incoming(&mut self, data: &[u8]) {
@@ -254,6 +260,20 @@ struct ConfigSlot {
 // threads read it only after `ready` is published with a release store.
 unsafe impl Sync for ConfigSlot {}
 
+fn session_from(config: Arc<ClientConfig>, server_name: &str) -> Result<ClientSession, TlsError> {
+    let name = ServerName::try_from(server_name)
+        .map_err(|_| TlsError)?
+        .to_owned();
+    let conn = UnbufferedClientConnection::new(config, name).map_err(|_| TlsError)?;
+    Ok(ClientSession {
+        conn,
+        incoming: Vec::new(),
+        outgoing: Vec::new(),
+        plaintext: Vec::new(),
+        connected: false,
+    })
+}
+
 fn client_config() -> Result<Arc<ClientConfig>, TlsError> {
     static SLOT: ConfigSlot = ConfigSlot {
         busy: AtomicBool::new(false),
@@ -296,6 +316,43 @@ fn store_config(slot: &ConfigSlot) -> Result<Arc<ClientConfig>, TlsError> {
     Ok(cfg)
 }
 
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn public_config() -> Result<Arc<ClientConfig>, TlsError> {
+    static SLOT: ConfigSlot = ConfigSlot {
+        busy: AtomicBool::new(false),
+        ready: AtomicBool::new(false),
+        value: OnceCell::new(),
+    };
+    if let Some(cfg) = published(&SLOT) {
+        return Ok(cfg);
+    }
+    build_public(&SLOT)
+}
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn build_public(slot: &ConfigSlot) -> Result<Arc<ClientConfig>, TlsError> {
+    while slot.busy.swap(true, Ordering::AcqRel) {
+        if let Some(cfg) = published(slot) {
+            return Ok(cfg);
+        }
+        core::hint::spin_loop();
+    }
+    let result = store_public(slot);
+    slot.busy.store(false, Ordering::Release);
+    result
+}
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn store_public(slot: &ConfigSlot) -> Result<Arc<ClientConfig>, TlsError> {
+    if let Some(cfg) = slot.value.get() {
+        return Ok(Arc::clone(cfg));
+    }
+    let cfg = build_public_config()?;
+    let _ = slot.value.set(Arc::clone(&cfg));
+    slot.ready.store(true, Ordering::Release);
+    Ok(cfg)
+}
+
 fn build_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     let provider = crypto_provider();
     let mut roots = RootCertStore::empty();
@@ -317,6 +374,20 @@ fn build_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     ))
 }
 
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn build_public_config() -> Result<Arc<ClientConfig>, TlsError> {
+    let provider = crypto_provider();
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let builder = ClientConfig::builder_with_details(Arc::new(provider), Arc::new(PublicTime));
+    let builder = builder
+        .with_safe_default_protocol_versions()
+        .map_err(|_| TlsError)?;
+    Ok(Arc::new(
+        builder.with_root_certificates(roots).with_no_client_auth(),
+    ))
+}
+
 fn crypto_provider() -> rustls::crypto::CryptoProvider {
     #[cfg(target_os = "none")]
     {
@@ -325,6 +396,19 @@ fn crypto_provider() -> rustls::crypto::CryptoProvider {
     #[cfg(not(target_os = "none"))]
     {
         rustls::crypto::ring::default_provider()
+    }
+}
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+#[derive(Debug)]
+struct PublicTime;
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+impl rustls::time_provider::TimeProvider for PublicTime {
+    fn current_time(&self) -> Option<UnixTime> {
+        Some(UnixTime::since_unix_epoch(Duration::from_secs(
+            PUBLIC_UNIX_TIME,
+        )))
     }
 }
 
@@ -464,6 +548,39 @@ mod tests {
         assert_eq!(client.drive().expect("drive app"), Status::Connected);
         let n = client.read_plain(&mut plain);
         assert_eq!(&plain[..n], b"pong");
+    }
+
+    #[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+    #[test]
+    fn xh_public_roots_reject_the_smoke_authority() {
+        assert!(!webpki_roots::TLS_SERVER_ROOTS.is_empty());
+        let mut client = ClientSession::with_public_roots("host").expect("client");
+        let mut server = ServerConnection::new(server_config()).expect("server conn");
+        for _ in 0..64 {
+            match client.drive() {
+                Err(_) | Ok(Status::Closed) => return,
+                Ok(Status::Connected) => panic!("smoke authority was accepted"),
+                Ok(Status::WantSend) => {
+                    let out = client.take_outgoing();
+                    if !out.is_empty() {
+                        server
+                            .read_tls(&mut out.as_slice())
+                            .expect("server read_tls");
+                        let _ = server.process_new_packets();
+                    }
+                }
+                Ok(Status::WantRecv) => {
+                    let mut buf = vec![0u8; OUT_BUF];
+                    match server.write_tls(&mut buf.as_mut_slice()) {
+                        Ok(0) => {}
+                        Ok(n) => client.feed_incoming(&buf[..n]),
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                        Err(e) => panic!("server write_tls: {e}"),
+                    }
+                }
+            }
+        }
+        panic!("smoke authority was not rejected");
     }
 
     #[cfg(feature = "public-roots")]

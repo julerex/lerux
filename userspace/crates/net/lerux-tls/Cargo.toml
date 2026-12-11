@@ -13,6 +13,9 @@ default = []
 webpki-roots = ["dep:webpki-roots"]
 # Mozilla roots only. The desk image uses this. The smoke authority stays out.
 public-roots = ["webpki-roots"]
+# One Mozilla-only session. The smoke store used by `ClientSession::new` stays
+# the smoke authority, so `fetch` does not trust the public web.
+public-session = ["dep:webpki-roots"]
 
 [dependencies]
 webpki-roots = { version = "0.26", default-features = false, optional = true }

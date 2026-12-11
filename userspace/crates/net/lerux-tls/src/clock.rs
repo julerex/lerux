@@ -308,17 +308,32 @@ const PIT_HZ: u64 = 1_193_182;
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
 const PIT_LATCH: u16 = 11_932;
 
+/// Port reads for one one-shot. The latch is about 10 ms, so eight reads
+/// spread across the tick budget are enough. A missing edge stops here.
+#[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
+const PIT_POLLS: u64 = 8;
+
+/// Tick budget for one one-shot, sized as 20 ms on an 8 GHz counter.
+/// A slower counter spends less wall time inside the same budget.
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+const PIT_TICK_BUDGET: u64 = 160_000_000;
+
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
 fn pit_hz() -> u64 {
     let mut best = u64::MAX;
-    for _ in 0..5 {
+    for _ in 0..3 {
         let sample = pit_sample();
-        if sample != 0 && sample < best {
+        if sample == 0 {
+            // The first miss is the answer. Later misses keep a sample
+            // that already completed.
+            if best == u64::MAX {
+                return 0;
+            }
+            break;
+        }
+        if sample < best {
             best = sample;
         }
-    }
-    if best == u64::MAX {
-        return 0;
     }
     u64::try_from(u128::from(best) * u128::from(PIT_HZ) / u128::from(PIT_LATCH)).unwrap_or(0)
 }
@@ -329,28 +344,35 @@ fn pit_sample() -> u64 {
         return 0;
     };
     if !program_channel(saved) {
-        let _ = outb(0x61, saved);
+        restore_gate(saved);
         return 0;
     }
-    let start = ticks();
-    let mut spins = 0u32;
-    loop {
+    let delta = wait_for_edge(ticks());
+    restore_gate(saved);
+    delta
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn wait_for_edge(start: u64) -> u64 {
+    let slice = PIT_TICK_BUDGET / PIT_POLLS;
+    for step in 1..=PIT_POLLS {
+        let mark = slice.saturating_mul(step);
+        while ticks().saturating_sub(start) < mark {
+            core::hint::spin_loop();
+        }
         let Some(status) = inb(0x61) else {
-            let _ = outb(0x61, saved);
             return 0;
         };
         if status & 0x20 != 0 {
-            break;
-        }
-        spins = spins.saturating_add(1);
-        if spins == 100_000_000 {
-            let _ = outb(0x61, saved);
-            return 0;
+            return ticks().saturating_sub(start);
         }
     }
-    let delta = ticks().saturating_sub(start);
+    0
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn restore_gate(saved: u8) {
     let _ = outb(0x61, saved);
-    delta
 }
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
@@ -470,6 +492,12 @@ mod tests {
     fn a_failed_measurement_stays_failed() {
         assert_eq!(store_rate(0), 0);
         assert_eq!(store_rate(2_100_000_000), 2_100_000_000);
+    }
+
+    #[test]
+    fn a_missing_edge_is_a_few_port_reads() {
+        let polls = std::hint::black_box(super::PIT_POLLS);
+        assert!(polls <= 16);
     }
 
     #[test]

@@ -42,6 +42,12 @@ check-all: check check-pd
 verify-ring:
     bash support/scripts/verify/verify-ring.sh
 
+# Prove the plain lerux-ring counters with Anneal 0.2.0-alpha.16.
+# Installs cargo-anneal into deps/anneal on first use. The receipt is
+# build/anneal/lerux-ring.receipt.json.
+verify-anneal-ring:
+    bash support/scripts/verify/verify-anneal-ring.sh
+
 # Rewrite support/config/boards/lionsos-layout.toml from the LionsOS 0.4.0 headers.
 lionsos-layout:
     LERUX_LIONSOS_LAYOUT=1 LERUX_LIONSOS_LAYOUT_WRITE=1 cargo test -p lerux-sddf --test layout

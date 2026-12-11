@@ -80,6 +80,41 @@ jobs:
       - name: Prove the ring index crate
         run: just verify-ring
 
+  verify-anneal-ring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Release downloads answer unauthenticated clients with HTTP 504.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-04-04
+
+      - name: Install bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+
+      - name: Cache the Anneal toolchain
+        uses: actions/cache@v4
+        with:
+          path: deps/anneal
+          key: anneal-0.2.0-alpha.16
+
+      - name: Install just
+        run: bash .github/scripts/install-just.sh
+
+      - name: Prove the plain ring counters
+        run: just verify-anneal-ring
+
+      - name: Upload the Anneal receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: anneal-ring-receipt
+          path: build/anneal/lerux-ring.receipt.json
+
   sdk:
     runs-on: ubuntu-latest
     timeout-minutes: 120

@@ -17,6 +17,7 @@ These are linked or read at build time. The seL4, Microkit, and LionsOS checkout
 | [rustls](https://github.com/rustls/rustls) | 0.23 | TLS in `lerux-tls` and in the host command-line interface, with `rustls-rustcrypto`, `rustls-pemfile` 2, and optional `webpki-roots` 0.26 |
 | [wasmi](https://github.com/wasmi-labs/wasmi) | 2 | WebAssembly interpreter in [`lerux-wasm`](../../../userspace/crates/web/lerux-wasm). See [ADR-012](../../decisions/007-012/012-ordinary-webassembly.md) |
 | [Verus](https://github.com/verus-lang/verus) | the pins in [`lerux-ring`](../../../userspace/crates/queue/lerux-ring/Cargo.toml) | Proofs for `lerux-ring` |
+| [Anneal](https://github.com/google/anneal) | cargo-anneal 0.2.0-alpha.16 | Proofs for the plain `lerux-ring` counters |
 | [ed25519-dalek](https://github.com/dalek-cryptography/ed25519-dalek) | 2 | Signatures on WebAssembly modules |
 
 The host command-line interface in [`tools/lerux-cli/Cargo.toml`](../../../tools/lerux-cli/Cargo.toml) also uses clap, anyhow, and the other crates named there. `Cargo.lock` is the full graph.

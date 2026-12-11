@@ -6,10 +6,10 @@
 //! counters are equal. The slot is `cursor % capacity`.
 //!
 //! [`word16`], [`word32`], and [`word64`] are the counter widths used by the
-//! network, serial, block, graphics, and filesystem queues. Verus checks that
-//! a push into a ring that is not full increases the length by one, a pop from
-//! a ring that is not empty decreases it by one, and the slot is strictly
-//! below the capacity. The proofs are erased from the executable functions.
+//! network, serial, block, graphics, and filesystem queues. The default build
+//! is that arithmetic. The `verus` feature checks that a push into a ring that
+//! is not full increases the length by one, a pop from a ring that is not
+//! empty decreases it by one, and the slot is strictly below the capacity.
 #![cfg_attr(not(test), no_std)]
 
 #[cfg(test)]
@@ -20,17 +20,95 @@ extern crate std;
 macro_rules! ring_word {
     ($module:ident, $ty:ident) => {
         pub mod $module {
-            // The verifier's expansion names `vstd` and `int`. A normal build
-            // erases that expansion, so the imports are unused unless `verus`
-            // is verifying. Protection-domain builds leave the feature off.
+            // Same arithmetic as the `verus!` block below. Protection-domain
+            // builds leave the feature off and compile only these functions.
+            // Unused arguments are scalar lets, not a tuple.
+            /// Wrapping distance from `head` up to `tail`.
+            #[cfg(not(feature = "verus"))]
+            #[inline]
+            pub const fn len(tail: $ty, head: $ty) -> $ty {
+                tail.wrapping_sub(head)
+            }
+
+            /// True when `tail` and `head` name the same counter value.
+            ///
+            /// That is the same condition as a length of zero.
+            #[cfg(not(feature = "verus"))]
+            #[inline]
+            #[must_use]
+            pub const fn is_empty(tail: $ty, head: $ty) -> bool {
+                tail == head
+            }
+
+            /// True when the ring already holds `capacity` elements.
+            #[cfg(not(feature = "verus"))]
+            #[inline]
+            #[must_use]
+            pub const fn is_full(tail: $ty, head: $ty, capacity: $ty) -> bool {
+                len(tail, head) == capacity
+            }
+
+            /// Slot of `cursor`.
+            ///
+            /// # Panics
+            ///
+            /// Panics when `capacity` is zero. The Anneal proof covers the
+            /// other counter functions. This remainder is outside that proof:
+            /// the symbolic executor has no remainder form, and a safe
+            /// function's safety precondition does not exclude this panic.
+            #[cfg(not(feature = "verus"))]
+            #[inline]
+            pub const fn index(cursor: $ty, capacity: $ty) -> $ty {
+                cursor % capacity
+            }
+
+            /// Next value of a counter. The length laws are [`advance_tail`]
+            /// and [`advance_head`].
+            #[cfg(not(feature = "verus"))]
+            #[inline]
+            pub const fn advance(cursor: $ty) -> $ty {
+                cursor.wrapping_add(1)
+            }
+
+            /// Push one element: `tail` moves forward and the length grows by one.
+            ///
+            /// The precondition is the not-full check. A length strictly below
+            /// the capacity has room for one more count, including when `tail`
+            /// itself wraps the word. `head` and `capacity` are that
+            /// precondition. The executable result is only the next tail.
+            #[cfg(not(feature = "verus"))]
+            #[inline]
+            pub const fn advance_tail(tail: $ty, head: $ty, capacity: $ty) -> $ty {
+                let next = advance(tail);
+                let _ = head;
+                let _ = capacity;
+                next
+            }
+
+            /// Pop one element: `head` moves forward and the length shrinks by one.
+            ///
+            /// The precondition is the not-empty check. `tail` is that
+            /// precondition. The executable result is only the next head.
+            #[cfg(not(feature = "verus"))]
+            #[inline]
+            pub const fn advance_head(head: $ty, tail: $ty) -> $ty {
+                let next = advance(head);
+                let _ = tail;
+                next
+            }
+
+            // The verifier's expansion names `vstd` and `int`. Those imports
+            // are unused unless `verus` is verifying.
             #[cfg(feature = "verus")]
             #[allow(unused_imports)]
             use verus_builtin::*;
+            #[cfg(feature = "verus")]
             use verus_builtin_macros::verus;
             #[cfg(feature = "verus")]
             #[allow(unused_imports)]
             use vstd::prelude::*;
 
+            #[cfg(feature = "verus")]
             verus! {
 
             /// Wrapping distance from `head` up to `tail`.
@@ -114,7 +192,8 @@ macro_rules! ring_word {
                     spec_len(next, head) as int == spec_len(tail, head) as int + 1,
             {
                 let next = advance(tail);
-                let _ = (head, capacity);
+                let _ = head;
+                let _ = capacity;
                 proof {
                     lemma_advance_tail(tail, head, capacity);
                 }

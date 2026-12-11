@@ -235,7 +235,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 ## Milestone 6 — Z97 I217-V
 
-**Status:** not started.
+**Status:** not started. The console accepts `8086:153b` at `00:19.0` with the recorded subsystem through `claim_i217`. `just test-x86-e1000e` printed `e1000e: ready`, `ip 10.0.2.15`, and `ping ok`. The desk has not printed a DHCP address and `ping ok`. `request_server` owns the client queues and has no console.
 
 **Arch capability.** The onboard Ethernet port gets an address from the router. The QEMU 82574 (`8086:10d3`) is a different physical-layer path. [`context.md`](../../guide/overview/context.md) already records the I217-V as `8086:153b` at `00:19.0`, revision `0`, subsystem `1458:e000`, memory `0xf7e00000` (128 KiB) and `0xf7e3c000` (4 KiB), I/O `0xf080`.
 
@@ -245,7 +245,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 **Steps.**
 
-- Accept `8086:153b` at `00:19.0` with the recorded subsystem. Keep the QEMU `8086:10d3` path.
+- Accept `8086:153b` at `00:19.0` with the recorded subsystem through `claim_i217`. The console calls that function because it owns `0xcf8`. Keep the QEMU `8086:10d3` path.
 - Program the same rings the QEMU driver programs. Do not copy a Linux driver.
 - DHCP, then one ping of the gateway. The success lines are an address line and `ping ok`. A miss prints `ip err` or `ping err`.
 

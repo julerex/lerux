@@ -302,21 +302,35 @@ fn cpuid(leaf: u32, sub: u32) -> (u32, u32, u32, u32) {
 }
 
 /// Speaker channel of the interval timer. 1.193182 MHz. Channel 0 stays with the kernel.
-#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+#[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
 const PIT_HZ: u64 = 1_193_182;
 
-#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+#[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
 const PIT_LATCH: u16 = 11_932;
 
-/// Port reads for one one-shot. The latch is about 10 ms, so eight reads
-/// spread across the tick budget are enough. A missing edge stops here.
+/// Coarse port reads that only find which slice holds the edge.
+/// A missing edge stops after these reads.
 #[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
 const PIT_POLLS: u64 = 8;
+
+/// Reads inside that slice. The stamp is one of these steps after the rise.
+#[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
+const PIT_FINE: u64 = 128;
 
 /// Tick budget for one one-shot, sized as 20 ms on an 8 GHz counter.
 /// A slower counter spends less wall time inside the same budget.
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
 const PIT_TICK_BUDGET: u64 = 160_000_000;
+
+#[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
+fn fine_step(early: u64, late: u64) -> u64 {
+    late.saturating_sub(early).max(1) / PIT_FINE.max(1)
+}
+
+#[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
+fn ticks_to_hz(ticks: u64) -> u64 {
+    u64::try_from(u128::from(ticks) * u128::from(PIT_HZ) / u128::from(PIT_LATCH)).unwrap_or(0)
+}
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
 fn pit_hz() -> u64 {
@@ -335,7 +349,7 @@ fn pit_hz() -> u64 {
             best = sample;
         }
     }
-    u64::try_from(u128::from(best) * u128::from(PIT_HZ) / u128::from(PIT_LATCH)).unwrap_or(0)
+    ticks_to_hz(best)
 }
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
@@ -343,31 +357,59 @@ fn pit_sample() -> u64 {
     let Some(saved) = inb(0x61) else {
         return 0;
     };
-    if !program_channel(saved) {
-        restore_gate(saved);
-        return 0;
-    }
-    let delta = wait_for_edge(ticks());
+    let delta = match armed(saved, coarse_bracket) {
+        Some((early, late)) => armed(saved, |start| fine_stamp(start, early, late)).unwrap_or(0),
+        None => 0,
+    };
     restore_gate(saved);
     delta
 }
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
-fn wait_for_edge(start: u64) -> u64 {
-    let slice = PIT_TICK_BUDGET / PIT_POLLS;
-    for step in 1..=PIT_POLLS {
-        let mark = slice.saturating_mul(step);
-        while ticks().saturating_sub(start) < mark {
-            core::hint::spin_loop();
-        }
-        let Some(status) = inb(0x61) else {
-            return 0;
-        };
-        if status & 0x20 != 0 {
-            return ticks().saturating_sub(start);
-        }
+fn armed<T>(saved: u8, sample: impl FnOnce(u64) -> Option<T>) -> Option<T> {
+    if !program_channel(saved) {
+        return None;
     }
-    0
+    sample(ticks())
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn coarse_bracket(start: u64) -> Option<(u64, u64)> {
+    let slice = PIT_TICK_BUDGET / PIT_POLLS;
+    let mut early = 0u64;
+    for step in 1..=PIT_POLLS {
+        let late = slice.saturating_mul(step);
+        spin_until(start, late);
+        if inb(0x61)? & 0x20 != 0 {
+            return Some((early, late));
+        }
+        early = late;
+    }
+    None
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn fine_stamp(start: u64, early: u64, late: u64) -> Option<u64> {
+    let step = fine_step(early, late).max(1);
+    let mut mark = early.saturating_sub(step);
+    let end = late.saturating_add(step);
+    let mut reads = 0u64;
+    while mark <= end && reads < PIT_FINE.saturating_add(8) {
+        spin_until(start, mark);
+        if inb(0x61)? & 0x20 != 0 {
+            return Some(ticks().saturating_sub(start));
+        }
+        mark = mark.saturating_add(step);
+        reads = reads.saturating_add(1);
+    }
+    None
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn spin_until(start: u64, mark: u64) {
+    while ticks().saturating_sub(start) < mark {
+        core::hint::spin_loop();
+    }
 }
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
@@ -497,7 +539,24 @@ mod tests {
     #[test]
     fn a_missing_edge_is_a_few_port_reads() {
         let polls = std::hint::black_box(super::PIT_POLLS);
+        let fine = std::hint::black_box(super::PIT_FINE);
         assert!(polls <= 16);
+        assert!(fine <= 256);
+        assert!(polls + fine < 1_000);
+    }
+
+    #[test]
+    fn the_edge_stamp_stays_near_the_processor_rate() {
+        // 10 ms at 2.1 GHz, the Ryzen 5 5500U base rate.
+        let true_ticks = 21_000_000u64;
+        let slice = 20_000_000u64;
+        let late = true_ticks.div_ceil(slice) * slice;
+        let early = late - slice;
+        let stamped = true_ticks + super::fine_step(early, late);
+        let true_hz = super::ticks_to_hz(true_ticks);
+        let stamped_hz = super::ticks_to_hz(stamped);
+        let error = stamped_hz.saturating_sub(true_hz);
+        assert!(error < true_hz / 50, "{stamped_hz} vs {true_hz}");
     }
 
     #[test]

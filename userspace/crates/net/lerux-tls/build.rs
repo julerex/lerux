@@ -13,7 +13,9 @@ fn main() {
     let path = Path::new(&out_dir).join("build_unix.rs");
     let text = format!("const BUILD_UNIX: u64 = {};\n", grouped(secs));
     fs::write(path, text).expect("write stamp");
-    println!("cargo:rerun-if-changed=build.rs");
+    // Cargo treats a missing path as changed, so every rebuild records a new
+    // stamp. `rerun-if-changed=build.rs` would keep the first one.
+    println!("cargo:rerun-if-changed=build-stamp-always");
 }
 
 fn grouped(value: u64) -> String {

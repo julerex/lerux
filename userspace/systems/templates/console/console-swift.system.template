@@ -211,6 +211,11 @@
         <map mr="fs_command_queue" vaddr="0x4_020_000" perms="rw" cached="true" />
         <map mr="fs_completion_queue" vaddr="0x4_028_000" perms="rw" cached="true" />
         <map mr="fs_share" vaddr="0x4_030_000" perms="rw" cached="true" />
+        <!-- Channel 2 of the interval timer, so the certificate clock can
+             measure the time-stamp counter. Channel 0 stays with the kernel.
+             The speaker data bit is left clear. -->
+        <ioport id="0" addr="0x42" size="2" />
+        <ioport id="1" addr="0x61" size="1" />
     </protection_domain>
 
     <channel>

@@ -53,6 +53,7 @@ userspace/crates/queue/lerux-sddf/tests/queue/serial_queue.rs
 userspace/crates/queue/lerux-serial-queue/src/lib.rs
 userspace/crates/desk/lerux-swift/src/radio/mt7921_card.rs
 userspace/crates/desk/lerux-swift/src/radio/wifi.rs
+userspace/crates/net/lerux-tls/src/clock.rs
 userspace/crates/net/lerux-tls/src/lib.rs
 userspace/crates/virtio/lerux-virtio-hal/src/lib.rs
 userspace/crates/virtio/lerux-virtio-pci/src/ecam.rs

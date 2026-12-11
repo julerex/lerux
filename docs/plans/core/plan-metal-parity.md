@@ -211,9 +211,9 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 ## Milestone 5 — Z97 Serial ATA identity
 
-**Status:** not started.
+**Status:** not started. The identifier is recorded and accepted, and `just test-x86-ahci` still printed `ahci: port 0`. The desk has not read a file from the spare partition.
 
-**Arch capability.** The desk disk is a real controller, not QEMU `ich9-ahci`. Arch reads that disk. lerux does not know the Z97 vendor and device id yet. [`platforms.md`](../../hardware/boards/platforms.md) records the identifier as not taken.
+**Arch capability.** The desk disk is a real controller, not QEMU `ich9-ahci`. Arch reads that disk. The recorded controller is `8086:8c82` at `00:1f.2`, class `0x010601`, subsystem `1458:b005`. Ports-implemented is `0xc`: port 2 is the host disk and port 3 is the spare. [`platforms.md`](../../hardware/boards/platforms.md) and [`context.md`](../../guide/overview/context.md) record that.
 
 **Boards.** `pc_z97_d3h_i217` only. QEMU `x86_64_generic_fs_ahci` stays the regression and does not close the milestone.
 
@@ -221,9 +221,9 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 **Steps.**
 
-- Read the desk controller’s configuration space from the metal boot and record vendor, device, class, and location in [`platforms.md`](../../hardware/boards/platforms.md) and [`context.md`](../../guide/overview/context.md).
-- Teach `sddf-ahci-driver` that identifier beside `8086:2922`. Reject anything else.
-- Keep one command at a time on port 0. A 4096-byte transfer is still eight 512-byte sectors. A flush still reports success and submits no device command.
+- The vendor, device, class, and location are recorded in [`platforms.md`](../../hardware/boards/platforms.md) and [`context.md`](../../guide/overview/context.md) from the 2026-11-27 inventory. A lerux metal configuration-space read is still the boot that shows the line.
+- `sddf-ahci-driver` accepts that identifier beside `8086:2922` and rejects anything else. A write to the Z97 id is refused.
+- One command at a time. QEMU, whose ports-implemented mask has port 0 set, stays on port 0. The recorded desk mask selects port 3. A 4096-byte transfer is still eight 512-byte sectors. A flush still reports success and submits no device command.
 - The metal disk is not formatted. The first metal read is a file on a spare partition, after the operator names that partition. The Windows volume is not mounted for write and is not formatted.
 - The ready line stays `ahci: port 0`, printed once.
 

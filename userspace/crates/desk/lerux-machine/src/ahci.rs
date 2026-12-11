@@ -18,6 +18,34 @@ pub const ATA_MODEL_BYTES: usize = 40;
 pub const IDENTITY_CAP: usize = 64;
 pub const AHCI_PORT: u8 = 0;
 pub const READY_LINE: &str = "ahci: port 0";
+/// Byte offset of port 0 in the ABAR. Each port register block is 128 bytes.
+pub const PORT0_BASE: u32 = 0x100;
+pub const PORT_STRIDE: u32 = 0x80;
+/// Ports-implemented on this desk. Bit 2 is the host disk. Bit 3 is the spare.
+pub const Z97_PORTS_IMPLEMENTED: u32 = 0x0c;
+/// Spare port. The host operating-system disk is port 2 and is not selected.
+pub const Z97_SPARE_PORT: u8 = 3;
+
+/// Register base of port `index`.
+#[must_use]
+pub const fn port_base(index: u8) -> u32 {
+    PORT0_BASE + (index as u32) * PORT_STRIDE
+}
+
+/// The one port a command is issued on.
+///
+/// A controller that implements port 0, including QEMU `ich9-ahci`, uses that
+/// port. The recorded desk mask uses [`Z97_SPARE_PORT`]. Any other mask is refused.
+#[must_use]
+pub const fn command_port(ports_implemented: u32) -> Option<u8> {
+    if ports_implemented & 1 != 0 {
+        Some(AHCI_PORT)
+    } else if ports_implemented == Z97_PORTS_IMPLEMENTED {
+        Some(Z97_SPARE_PORT)
+    } else {
+        None
+    }
+}
 /// Guest vector chosen beside serial 48 and virtio block 49; not a measured pin.
 pub const AHCI_IOAPIC_VECTOR: u8 = 51;
 
@@ -576,6 +604,17 @@ mod tests {
     fn msi_data_matches_sel4_irq_offset() {
         assert_eq!(msi_data(50), 98);
         assert_eq!(msi_data(AHCI_IOAPIC_VECTOR), 99);
+    }
+
+    #[test]
+    fn command_port_keeps_qemu_on_port_0_and_the_desk_spare_on_port_3() {
+        assert_eq!(command_port(1), Some(AHCI_PORT));
+        assert_eq!(command_port(0x3f), Some(AHCI_PORT));
+        assert_eq!(command_port(Z97_PORTS_IMPLEMENTED), Some(Z97_SPARE_PORT));
+        assert_eq!(port_base(AHCI_PORT), PORT0_BASE);
+        assert_eq!(port_base(Z97_SPARE_PORT), 0x280);
+        assert_eq!(command_port(0), None);
+        assert_eq!(command_port(1 << 2), None);
     }
 
     #[test]

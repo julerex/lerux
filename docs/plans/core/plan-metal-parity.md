@@ -162,7 +162,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 ## Milestone 3 — Config, time, and logs on that shell
 
-**Status:** not started.
+**Status:** in review. `just test-fs-sddf` set the hostname to `desk` and printed `desk` after reboot. `just test-x86-fetch-native` round-tripped `net.mode` through `dhcp` and `static`. That image printed `date err`. `dmesg` printed the shell log.
 
 **Arch capability.** `/etc` plus `timedatectl` plus the journal, at the scale of one operator. Hostname and network mode survive reboot. The clock is the board clock. A failed boot leaves a log that can be read from the shell.
 

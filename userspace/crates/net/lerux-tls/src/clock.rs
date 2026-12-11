@@ -6,8 +6,16 @@
 //! crate was last built. That counter is `cntpct_el0` (frequency `cntfrq_el0`)
 //! on aarch64 and `rdtime` at 10 MHz on RISC-V. On x86, `rdtsc` is divided by
 //! the rate the CPU reports, or by a measurement against the programmable
-//! interval timer when the CPU reports none. The Quick Emulator's software
-//! CPU stays at its 1 GHz time-stamp counter.
+//! interval timer when the CPU reports none. That measurement uses the
+//! kernel port operations on the published capability slots. The Quick
+//! Emulator's software CPU stays at its 1 GHz time-stamp counter.
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+use sel4::with_ipc_buffer_mut;
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+use sel4_microkit::var;
 
 #[cfg(not(target_os = "none"))]
 pub(crate) fn public_unix_now() -> u64 {
@@ -91,17 +99,21 @@ fn ticks() -> u64 {
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
 fn frequency() -> u64 {
-    use core::sync::atomic::{AtomicU64, Ordering};
+    static READY: AtomicBool = AtomicBool::new(false);
     static HZ: AtomicU64 = AtomicU64::new(0);
-    let cached = HZ.load(Ordering::Acquire);
-    if cached != 0 {
-        return cached;
+    if READY.load(Ordering::Acquire) {
+        return HZ.load(Ordering::Acquire);
     }
-    let hz = read_tsc_hz().max(1);
-    match HZ.compare_exchange(0, hz, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => hz,
-        Err(existing) => existing,
-    }
+    let hz = store_rate(read_tsc_hz());
+    HZ.store(hz, Ordering::Release);
+    READY.store(true, Ordering::Release);
+    hz
+}
+
+/// A measurement of 0 stays 0. It is not rewritten to 1 Hz.
+#[cfg(any(test, all(target_os = "none", target_arch = "x86_64")))]
+fn store_rate(measured: u64) -> u64 {
+    measured
 }
 
 /// Quick Emulator TCG time-stamp counter. Bare metal does not use this.
@@ -313,53 +325,105 @@ fn pit_hz() -> u64 {
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
 fn pit_sample() -> u64 {
-    let saved = inb(0x61);
-    // Gate the speaker channel. Leave the speaker data bit clear so it stays quiet.
-    outb(0x61, (saved & !0x02) | 0x01);
-    outb(0x43, 0xb0);
-    let latch = PIT_LATCH.to_le_bytes();
-    outb(0x42, latch[0]);
-    outb(0x42, latch[1]);
+    let Some(saved) = inb(0x61) else {
+        return 0;
+    };
+    if !program_channel(saved) {
+        let _ = outb(0x61, saved);
+        return 0;
+    }
     let start = ticks();
     let mut spins = 0u32;
-    while inb(0x61) & 0x20 == 0 {
+    loop {
+        let Some(status) = inb(0x61) else {
+            let _ = outb(0x61, saved);
+            return 0;
+        };
+        if status & 0x20 != 0 {
+            break;
+        }
         spins = spins.saturating_add(1);
         if spins == 100_000_000 {
-            outb(0x61, saved);
+            let _ = outb(0x61, saved);
             return 0;
         }
     }
     let delta = ticks().saturating_sub(start);
-    outb(0x61, saved);
+    let _ = outb(0x61, saved);
     delta
 }
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
-fn inb(port: u16) -> u8 {
-    let value: u8;
-    // SAFETY: the shell maps ports 0x42, 0x43, and 0x61 on the metal image.
-    unsafe {
-        core::arch::asm!(
-            "in al, dx",
-            in("dx") port,
-            out("al") value,
-            options(nomem, nostack, preserves_flags),
-        );
+fn program_channel(saved: u8) -> bool {
+    // Gate the speaker channel. Leave the speaker data bit clear so it stays quiet.
+    let latch = PIT_LATCH.to_le_bytes();
+    outb(0x61, (saved & !0x02) | 0x01)
+        && outb(0x43, 0xb0)
+        && outb(0x42, latch[0])
+        && outb(0x42, latch[1])
+}
+
+/// The published port slot is added to this base.
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+const BASE_IOPORT_CAP: u64 = 394;
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn cap_for(port: u16) -> Option<u64> {
+    let (id, addr, len) = if port == 0x42 || port == 0x43 {
+        (chan2_id(), chan2_addr(), 2u16)
+    } else if port == 0x61 {
+        (gate_id(), gate_addr(), 1)
+    } else {
+        return None;
+    };
+    let id = u32::try_from(id).ok()?;
+    let addr = u16::try_from(addr).ok()?;
+    let end = addr.checked_add(len)?;
+    if port < addr || port >= end {
+        return None;
     }
-    value
+    Some(BASE_IOPORT_CAP + u64::from(id))
 }
 
 #[cfg(all(target_os = "none", target_arch = "x86_64"))]
-fn outb(port: u16, value: u8) {
-    // SAFETY: the shell maps ports 0x42, 0x43, and 0x61 on the metal image.
-    unsafe {
-        core::arch::asm!(
-            "out dx, al",
-            in("dx") port,
-            in("al") value,
-            options(nomem, nostack, preserves_flags),
-        );
-    }
+fn chan2_id() -> usize {
+    *var!(pit_chan2_ioport_id: usize = usize::MAX)
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn chan2_addr() -> usize {
+    *var!(pit_chan2_ioport_addr: usize = usize::MAX)
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn gate_id() -> usize {
+    *var!(pit_gate_ioport_id: usize = usize::MAX)
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn gate_addr() -> usize {
+    *var!(pit_gate_ioport_addr: usize = usize::MAX)
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn inb(port: u16) -> Option<u8> {
+    let cap = cap_for(port)?;
+    with_ipc_buffer_mut(|ipc| {
+        let ret = ipc.inner_mut().seL4_X86_IOPort_In8(cap, port);
+        (ret.error == 0).then_some(ret.result)
+    })
+}
+
+#[cfg(all(target_os = "none", target_arch = "x86_64"))]
+fn outb(port: u16, value: u8) -> bool {
+    let Some(cap) = cap_for(port) else {
+        return false;
+    };
+    with_ipc_buffer_mut(|ipc| {
+        ipc.inner_mut()
+            .seL4_X86_IOPort_Out8(cap, u64::from(port), u64::from(value))
+            == 0
+    })
 }
 
 #[cfg(all(
@@ -388,7 +452,9 @@ fn frequency() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{brand_hz, crystal_hz, nominal_hz, secs_since_reset, CpuView, QEMU_TSC_HZ};
+    use super::{
+        brand_hz, crystal_hz, nominal_hz, secs_since_reset, store_rate, CpuView, QEMU_TSC_HZ,
+    };
 
     fn cpu() -> CpuView {
         CpuView {
@@ -398,6 +464,12 @@ mod tests {
             base_mhz: None,
             brand: [0; 48],
         }
+    }
+
+    #[test]
+    fn a_failed_measurement_stays_failed() {
+        assert_eq!(store_rate(0), 0);
+        assert_eq!(store_rate(2_100_000_000), 2_100_000_000);
     }
 
     #[test]

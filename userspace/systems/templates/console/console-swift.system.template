@@ -213,9 +213,10 @@
         <map mr="fs_share" vaddr="0x4_030_000" perms="rw" cached="true" />
         <!-- Channel 2 of the interval timer, so the certificate clock can
              measure the time-stamp counter. Channel 0 stays with the kernel.
-             The speaker data bit is left clear. -->
-        <ioport id="0" addr="0x42" size="2" />
-        <ioport id="1" addr="0x61" size="1" />
+             The speaker data bit is left clear. The slots are the kernel
+             port capabilities, not a raw in/out bitmap. -->
+        <ioport id="0" addr="0x42" size="2" setvar_id="pit_chan2_ioport_id" setvar_addr="pit_chan2_ioport_addr" />
+        <ioport id="1" addr="0x61" size="1" setvar_id="pit_gate_ioport_id" setvar_addr="pit_gate_ioport_addr" />
     </protection_domain>
 
     <channel>

@@ -16,6 +16,9 @@ cargo clippy -p lerux-image --all-targets -- -D warnings
 cargo test -p lerux-tls -p lerux-html -p lerux-input -p lerux-desk -p lerux-signon -p lerux-swift -p lerux-iwctl -p lerux-web -p lerux-ladybird-url -p lerux-ladybird-gfx -p lerux-ladybird-html -p lerux-ladybird-web -p lerux-ladybird-http -p lerux-ladybird-js -p lerux-ladybird-image -p lerux-wasm -p lerux-cli -p lerux-sddf -p lerux-mt79 -p lerux-ring -p lerux-rescue -p lerux-cothread -p lerux-calc -p lerux-gate -p lerux-posix -p lerux-xh -p lerux-serial-queue -p console-driver
 # The browser image links the Mozilla roots. The smoke CA must still handshake.
 cargo test -p lerux-tls --features webpki-roots
+# `xh` uses a Mozilla-only session. `ClientSession::new` stays the smoke authority.
+cargo clippy -p lerux-tls --features public-session --all-targets -- -D warnings
+cargo test -p lerux-tls --features public-session
 # The Z97 image trusts the Mozilla roots and does not install the smoke authority.
 cargo clippy -p lerux-tls --features public-roots --all-targets -- -D warnings
 cargo test -p lerux-tls --features public-roots

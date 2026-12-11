@@ -9,9 +9,28 @@ workspace = true
 
 [features]
 net-client = ["dep:smoltcp"]
-board-qemu_virt_aarch64_fetch_sddf = ["net-client", "dep:lerux-tls", "dep:lerux-xh"]
-board-qemu_virt_riscv64_fetch_sddf = ["net-client", "dep:lerux-tls", "dep:lerux-xh"]
-board-x86_64_generic_fetch_sddf = ["net-client", "dep:lerux-tls", "dep:lerux-xh"]
+dns-client = ["smoltcp/socket-dns"]
+board-qemu_virt_aarch64_fetch_sddf = [
+    "net-client",
+    "dns-client",
+    "dep:lerux-tls",
+    "lerux-tls/public-session",
+    "dep:lerux-xh",
+]
+board-qemu_virt_riscv64_fetch_sddf = [
+    "net-client",
+    "dns-client",
+    "dep:lerux-tls",
+    "lerux-tls/public-session",
+    "dep:lerux-xh",
+]
+board-x86_64_generic_fetch_sddf = [
+    "net-client",
+    "dns-client",
+    "dep:lerux-tls",
+    "lerux-tls/public-session",
+    "dep:lerux-xh",
+]
 board-x86_64_generic_fetch_native = ["board-x86_64_generic_fetch_sddf"]
 board-x86_64_generic_web_sddf = ["net-client"]
 board-qemu_virt_aarch64_web_sddf = ["net-client"]
@@ -21,7 +40,7 @@ browser-net = [
     "dep:lerux-tls",
     "lerux-tls/webpki-roots",
     "dep:lerux-web",
-    "smoltcp/socket-dns",
+    "dns-client",
 ]
 board-qemu_virt_aarch64_browser_sddf = ["browser-net"]
 board-qemu_virt_riscv64_browser_sddf = ["browser-net"]

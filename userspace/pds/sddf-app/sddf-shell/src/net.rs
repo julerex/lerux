@@ -1,10 +1,12 @@
 //! Dynamic Host Configuration Protocol, one Transmission Control Protocol
-//! socket, a Transport Layer Security fetch of the host fixture, and the
-//! same exchange for one `xh` line.
+//! socket, a Transport Layer Security fetch of the host fixture, and one
+//! `xh` line.
 //!
-//! The browser image also queries `host` on the fixed resolver and follows
-//! one relative redirect. The worker owns the stack. `fetch_body` does not
-//! run on the root cothread.
+//! `xh` resolves a public name. On QEMU user-net the resolver is `10.0.2.3`.
+//! On the Swift image it is the resolver from the lease. A dotted address is
+//! not looked up. The name `host` stays on the fetch gateway. The browser
+//! image still queries `host` on `10.0.2.3` and follows one relative redirect.
+//! The worker owns the stack. `fetch_body` does not run on the root cothread.
 
 extern crate alloc;
 
@@ -16,11 +18,11 @@ use alloc::boxed::Box;
 use sel4_microkit::memory_region_symbol;
 use sel4_microkit::{Channel, ChannelSet};
 
-#[cfg(feature = "browser-net")]
+#[cfg(feature = "dns-client")]
 use smoltcp::socket::dns::{self, GetQueryResultError};
 #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
 use smoltcp::socket::icmp;
-#[cfg(feature = "browser-net")]
+#[cfg(feature = "dns-client")]
 use smoltcp::wire::DnsQueryType;
 use smoltcp::{
     iface::{Interface, SocketHandle, SocketSet, SocketStorage},
@@ -65,6 +67,12 @@ use lerux_sddf::{
     )
 ))]
 use lerux_tls::{ClientSession, Status};
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+use lerux_xh::{BodyWait, Peer, Roots};
 
 use crate::net_device::NetDevice;
 
@@ -112,7 +120,7 @@ const CHAT_LINE: &[u8] = b"chat\n";
 const HTTP_GET: &[u8] = b"GET /fixture.html HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n";
 #[cfg(feature = "browser-net")]
 const HTTP_GO: &[u8] = b"GET /go HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n";
-#[cfg(feature = "browser-net")]
+#[cfg(all(feature = "dns-client", not(feature = "board-swift_sfx14_41g")))]
 const DNS_SERVER: Ipv4Address = Ipv4Address::new(10, 0, 2, 3);
 #[cfg(any(
     feature = "board-qemu_virt_aarch64_web_sddf",
@@ -237,22 +245,98 @@ pub fn chat_echo(out: &mut [u8]) -> Result<usize, ()> {
     result
 }
 
-/// One secure request. The gateway is `10.0.2.2`, the same peer `fetch` uses.
+/// One secure request.
+///
+/// The name `host` connects to `10.0.2.2` with the smoke authority. Any other
+/// name is resolved, and the session trusts the Mozilla roots. The server
+/// name is the URL host.
 ///
 /// # Errors
 ///
-/// Returns an error when the socket, the handshake, or the body does not finish.
+/// Returns an error when the lookup, the socket, the handshake, or the body
+/// does not finish, including a body longer than the caller's buffer.
 #[cfg(any(
     feature = "board-qemu_virt_aarch64_fetch_sddf",
     feature = "board-qemu_virt_riscv64_fetch_sddf",
     feature = "board-x86_64_generic_fetch_sddf"
 ))]
-pub fn xh_https(port: u16, request: &[u8], out: &mut [u8]) -> Result<usize, ()> {
+pub fn xh_https(
+    peer: Peer,
+    port: u16,
+    name: &[u8],
+    roots: Roots,
+    request: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ()> {
     let sockets = sockets()?;
+    let spec = Secure {
+        addr: peer_addr(sockets, peer, name)?,
+        port,
+        name,
+        roots,
+        request,
+    };
     let fd = sockets.socket().map_err(|_| ())?;
-    let result = tls_exchange(sockets, fd, port, request, out);
+    let result = tls_exchange(sockets, fd, &spec, out);
     let _ = sockets.close(fd);
     result
+}
+
+/// One plain request on a single socket, the same shape as `chat`.
+///
+/// A dotted address is used as written. Any other host is resolved.
+///
+/// # Errors
+///
+/// Returns an error when the lookup, the socket, or the response body does
+/// not finish, including a body longer than the caller's buffer.
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+pub fn xh_http(
+    peer: Peer,
+    port: u16,
+    name: &[u8],
+    request: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ()> {
+    let sockets = sockets()?;
+    let addr = peer_addr(sockets, peer, name)?;
+    let fd = sockets.socket().map_err(|_| ())?;
+    let result = plain_exchange(sockets, fd, addr, port, request, out);
+    let _ = sockets.close(fd);
+    result
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn peer_addr(sockets: &mut Sockets<Stack>, peer: Peer, name: &[u8]) -> Result<[u8; 4], ()> {
+    match peer {
+        Peer::Literal(addr) => Ok(addr),
+        Peer::Smoke => Ok(GATEWAY.octets()),
+        Peer::Resolve => {
+            let host = core::str::from_utf8(name).map_err(|_| ())?;
+            sockets.with_pipe(|stack| stack.resolve_name(host))
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+struct Secure<'a> {
+    addr: [u8; 4],
+    port: u16,
+    name: &'a [u8],
+    roots: Roots,
+    request: &'a [u8],
 }
 
 #[cfg(any(
@@ -263,34 +347,99 @@ pub fn xh_https(port: u16, request: &[u8], out: &mut [u8]) -> Result<usize, ()> 
 fn tls_exchange(
     sockets: &mut Sockets<Stack>,
     fd: SockFd,
-    port: u16,
-    request: &[u8],
+    spec: &Secure<'_>,
     out: &mut [u8],
 ) -> Result<usize, ()> {
-    sockets
-        .connect(fd, GATEWAY.octets(), port)
-        .map_err(|_| ())?;
-    let mut raw = [0u8; 1024];
-    let n = http_exchange(sockets, fd, request, &mut raw)?;
-    copy_body(&raw[..n], out).ok_or(())
+    sockets.connect(fd, spec.addr, spec.port).map_err(|_| ())?;
+    let mut session = xh_session(spec.name, spec.roots)?;
+    drive_xh(&mut session, sockets, fd, spec.request, out)
 }
 
-/// One plain request on a single socket, the same shape as `chat`.
-///
-/// # Errors
-///
-/// Returns an error when the socket or the response body does not finish.
 #[cfg(any(
     feature = "board-qemu_virt_aarch64_fetch_sddf",
     feature = "board-qemu_virt_riscv64_fetch_sddf",
     feature = "board-x86_64_generic_fetch_sddf"
 ))]
-pub fn xh_http(addr: [u8; 4], port: u16, request: &[u8], out: &mut [u8]) -> Result<usize, ()> {
-    let sockets = sockets()?;
-    let fd = sockets.socket().map_err(|_| ())?;
-    let result = plain_exchange(sockets, fd, addr, port, request, out);
-    let _ = sockets.close(fd);
-    result
+fn xh_step(
+    session: &mut ClientSession,
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    request: &[u8],
+    raw: &mut [u8],
+    state: &mut HttpRead,
+) -> Result<(), ()> {
+    match session.drive().map_err(|_| ())? {
+        Status::WantSend => send_pending(session, sockets, fd),
+        Status::WantRecv => feed(session, sockets, fd),
+        Status::Connected => on_connected(session, sockets, fd, request, raw, state),
+        Status::Closed => {
+            // The peer can close in the same flight as the last plaintext.
+            while take_plain(session, raw, state)? {}
+            Err(())
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn xh_session(name: &[u8], roots: Roots) -> Result<ClientSession, ()> {
+    let name = core::str::from_utf8(name).map_err(|_| ())?;
+    match roots {
+        Roots::Smoke => ClientSession::new(name).map_err(|_| ()),
+        Roots::Public => ClientSession::with_public_roots(name).map_err(|_| ()),
+    }
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn drive_xh(
+    session: &mut ClientSession,
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    request: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ()> {
+    let raw = xh_raw();
+    let mut state = HttpRead {
+        raw_len: 0,
+        requested: false,
+    };
+    for _ in 0..4096 {
+        match take_xh(&raw[..state.raw_len], out) {
+            Ok(Some(n)) => return Ok(n),
+            Ok(None) => {}
+            Err(()) => return Err(()),
+        }
+        if state.raw_len == raw.len() {
+            return Err(());
+        }
+        if xh_step(session, sockets, fd, request, raw, &mut state).is_err() {
+            if let Ok(Some(n)) = take_xh(&raw[..state.raw_len], out) {
+                return Ok(n);
+            }
+            return Err(());
+        }
+    }
+    take_xh(&raw[..state.raw_len], out)?.ok_or(())
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn take_xh(raw: &[u8], out: &mut [u8]) -> Result<Option<usize>, ()> {
+    match lerux_xh::response_body(raw, out) {
+        Ok(n) => Ok(Some(n)),
+        Err(BodyWait::Partial) => Ok(None),
+        Err(BodyWait::TooLarge | BodyWait::Bad) => Err(()),
+    }
 }
 
 #[cfg(any(
@@ -308,21 +457,11 @@ fn plain_exchange(
 ) -> Result<usize, ()> {
     sockets.connect(fd, addr, port).map_err(|_| ())?;
     sockets.send(fd, request).map_err(|_| ())?;
-    let mut raw = [0u8; 1024];
-    let n = read_response(sockets, fd, &mut raw)?;
-    copy_body(&raw[..n], out).ok_or(())
-}
-
-#[cfg(any(
-    feature = "board-qemu_virt_aarch64_fetch_sddf",
-    feature = "board-qemu_virt_riscv64_fetch_sddf",
-    feature = "board-x86_64_generic_fetch_sddf"
-))]
-fn read_response(sockets: &mut Sockets<Stack>, fd: SockFd, raw: &mut [u8]) -> Result<usize, ()> {
+    let raw = xh_raw();
     let mut len = 0usize;
     loop {
-        if response_ready(&raw[..len]) {
-            return Ok(len);
+        if let Some(n) = take_xh(&raw[..len], out)? {
+            return Ok(n);
         }
         if len == raw.len() {
             return Err(());
@@ -333,6 +472,45 @@ fn read_response(sockets: &mut Sockets<Stack>, fd: SockFd, raw: &mut [u8]) -> Re
         }
         len += n;
     }
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+const XH_HEADERS: usize = 4096;
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+struct XhRawCell(UnsafeCell<[u8; XH_HEADERS + lerux_xh::BODY_CAP]>);
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+// SAFETY: the worker is the only caller. One `xh` line runs at a time.
+unsafe impl Sync for XhRawCell {}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+static XH_RAW: XhRawCell = XhRawCell(UnsafeCell::new([0; XH_HEADERS + lerux_xh::BODY_CAP]));
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn xh_raw() -> &'static mut [u8] {
+    // SAFETY: the worker is the only caller, and it drops this borrow before the next line.
+    unsafe { &mut *XH_RAW.0.get() }
 }
 
 fn map() -> &'static Map {
@@ -444,6 +622,24 @@ fn queue_from(conn: &net_connection_resource_t) -> net_queue_handle_t {
     handle
 }
 
+struct Lease {
+    address: Ipv4Address,
+    prefix: u8,
+    router: Ipv4Address,
+    #[cfg(feature = "board-swift_sfx14_41g")]
+    resolver: Option<Ipv4Address>,
+}
+
+fn lease_of(cfg: &dhcpv4::Config<'_>) -> Lease {
+    Lease {
+        address: cfg.address.address(),
+        prefix: cfg.address.prefix_len(),
+        router: cfg.router.unwrap_or(GATEWAY),
+        #[cfg(feature = "board-swift_sfx14_41g")]
+        resolver: cfg.dns_servers.first().copied(),
+    }
+}
+
 struct Stack {
     device: NetDevice,
     iface: Interface,
@@ -452,7 +648,7 @@ struct Stack {
     tcp: SocketHandle,
     #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
     icmp: SocketHandle,
-    #[cfg(feature = "browser-net")]
+    #[cfg(feature = "dns-client")]
     dns: SocketHandle,
     ms: u64,
     op_start: u64,
@@ -485,7 +681,7 @@ impl Stack {
         let tcp = add_tcp(&mut sockets);
         #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
         let icmp = add_icmp(&mut sockets);
-        #[cfg(feature = "browser-net")]
+        #[cfg(feature = "dns-client")]
         let dns = add_dns(&mut sockets);
         Self {
             device,
@@ -495,7 +691,7 @@ impl Stack {
             tcp,
             #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
             icmp,
-            #[cfg(feature = "browser-net")]
+            #[cfg(feature = "dns-client")]
             dns,
             ms: 0,
             op_start: 0,
@@ -597,21 +793,38 @@ impl Stack {
     }
 
     fn take_dhcp(&mut self) -> Result<bool, ()> {
-        let configured = {
-            let dhcp = self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp);
-            match dhcp.poll() {
-                Some(Event::Configured(cfg)) => {
-                    let address = cfg.address.address();
-                    let prefix = cfg.address.prefix_len();
-                    let router = cfg.router.unwrap_or(GATEWAY);
-                    Some((address, prefix, router))
-                }
-                Some(Event::Deconfigured) | None => None,
-            }
-        };
-        let Some((address, prefix, router)) = configured else {
+        let Some(lease) = self.read_lease() else {
             return Ok(false);
         };
+        if !self.store_address(lease.address, lease.prefix) {
+            return Err(());
+        }
+        self.iface.routes_mut().remove_default_ipv4_route();
+        if self
+            .iface
+            .routes_mut()
+            .add_default_ipv4_route(lease.router)
+            .is_err()
+        {
+            return Err(());
+        }
+        self.local_ip = lease.address;
+        #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
+        self.note_gateway(lease.router);
+        #[cfg(feature = "board-swift_sfx14_41g")]
+        self.note_resolver(lease.resolver);
+        Ok(true)
+    }
+
+    fn read_lease(&mut self) -> Option<Lease> {
+        let dhcp = self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp);
+        match dhcp.poll() {
+            Some(Event::Configured(cfg)) => Some(lease_of(&cfg)),
+            Some(Event::Deconfigured) | None => None,
+        }
+    }
+
+    fn store_address(&mut self, address: Ipv4Address, prefix: u8) -> bool {
         let mut stored = false;
         self.iface.update_ip_addrs(|addrs| {
             addrs.clear();
@@ -619,24 +832,22 @@ impl Stack {
                 .push(IpCidr::new(IpAddress::Ipv4(address), prefix))
                 .is_ok();
         });
-        if !stored {
-            return Err(());
-        }
-        self.iface.routes_mut().remove_default_ipv4_route();
-        if self
-            .iface
-            .routes_mut()
-            .add_default_ipv4_route(router)
-            .is_err()
-        {
-            return Err(());
-        }
-        self.local_ip = address;
-        #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
-        {
-            self.gateway = router;
-        }
-        Ok(true)
+        stored
+    }
+
+    #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
+    fn note_gateway(&mut self, router: Ipv4Address) {
+        self.gateway = router;
+    }
+
+    #[cfg(feature = "board-swift_sfx14_41g")]
+    fn note_resolver(&mut self, server: Option<Ipv4Address>) {
+        let Some(server) = server else {
+            return;
+        };
+        self.sockets
+            .get_mut::<dns::Socket>(self.dns)
+            .update_servers(&[IpAddress::Ipv4(server)]);
     }
 
     #[cfg(any(feature = "board-swift_sfx14_41g", feature = "board-pc_z97_d3h_i217"))]
@@ -801,7 +1012,12 @@ impl Stack {
 
     #[cfg(feature = "browser-net")]
     fn resolve_host(&mut self) -> Result<[u8; 4], ()> {
-        let query = self.start_dns()?;
+        self.resolve_name("host")
+    }
+
+    #[cfg(feature = "dns-client")]
+    fn resolve_name(&mut self, host: &str) -> Result<[u8; 4], ()> {
+        let query = self.start_query(host)?;
         let start = self.ms;
         loop {
             self.poll_iface();
@@ -818,25 +1034,25 @@ impl Stack {
         }
     }
 
-    #[cfg(feature = "browser-net")]
+    #[cfg(feature = "dns-client")]
     fn cancel_dns(&mut self, query: dns::QueryHandle) {
         self.sockets
             .get_mut::<dns::Socket>(self.dns)
             .cancel_query(query);
     }
 
-    #[cfg(feature = "browser-net")]
-    fn start_dns(&mut self) -> Result<dns::QueryHandle, ()> {
+    #[cfg(feature = "dns-client")]
+    fn start_query(&mut self, host: &str) -> Result<dns::QueryHandle, ()> {
         let handle = self.dns;
         let iface = &mut self.iface;
         let sockets = &mut self.sockets;
         sockets
             .get_mut::<dns::Socket>(handle)
-            .start_query(iface.context(), "host", DnsQueryType::A)
+            .start_query(iface.context(), host, DnsQueryType::A)
             .map_err(|_| ())
     }
 
-    #[cfg(feature = "browser-net")]
+    #[cfg(feature = "dns-client")]
     fn dns_result(&mut self, query: dns::QueryHandle) -> DnsPoll {
         match self
             .sockets
@@ -1079,21 +1295,24 @@ fn add_tcp(sockets: &mut SocketSet<'static>) -> SocketHandle {
     ))
 }
 
-#[cfg(feature = "browser-net")]
+#[cfg(feature = "dns-client")]
 fn add_dns(sockets: &mut SocketSet<'static>) -> SocketHandle {
     let queries: &'static mut [Option<dns::DnsQuery>] = Box::leak(Box::new([None]));
+    #[cfg(not(feature = "board-swift_sfx14_41g"))]
     let server = IpAddress::Ipv4(DNS_SERVER);
+    #[cfg(feature = "board-swift_sfx14_41g")]
+    let server = IpAddress::Ipv4(Ipv4Address::UNSPECIFIED);
     sockets.add(dns::Socket::new(&[server], queries))
 }
 
-#[cfg(feature = "browser-net")]
+#[cfg(feature = "dns-client")]
 enum DnsPoll {
     Wait,
     Addr([u8; 4]),
     Fail,
 }
 
-#[cfg(feature = "browser-net")]
+#[cfg(feature = "dns-client")]
 fn first_ipv4(addrs: &[IpAddress]) -> DnsPoll {
     let Some(addr) = addrs.first() else {
         return DnsPoll::Fail;

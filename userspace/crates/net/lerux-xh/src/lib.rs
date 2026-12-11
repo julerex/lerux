@@ -1,16 +1,16 @@
 //! One shell line for `GET` and `POST`.
 //!
-//! The fetch image has no resolver. A secure address names `host` and uses
-//! Transport Layer Security the way `fetch` does. The port defaults to 8443,
-//! the fixture helper that image already calls. A plain address is four
-//! decimal octets and uses one Transmission Control Protocol socket the way
-//! `chat` does. Its port defaults to 80.
+//! A secure address uses the host from the URL as the Transport Layer Security
+//! name. The smoke name `host` stays on the fetch gateway, port 8443 when the
+//! line omits one, and the smoke certificate authority. Any other name is
+//! resolved, uses port 443 when the line omits one, and the Mozilla roots.
+//! A dotted address is not looked up. A plain address defaults to port 80.
 //!
 //! Items after the address are `Name:Value` headers or, on `POST`, one
 //! `name=value` body. A colon in that value stays in the field. The field is
 //! form-urlencoded before it is sent. `:=` and `==` are rejected. A port other
-//! than the default is written on the `Host` line. The response body is
-//! printed by the shell. This crate only parses the line and writes the request.
+//! than the default is written on the `Host` line. The shell prints the
+//! response body, at most [`BODY_CAP`] bytes.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -19,12 +19,19 @@
 /// The form body is percent-encoded, so this is larger than the typed line.
 pub const REQUEST_MAX: usize = 576;
 
-const HTTPS_PORT: u16 = 8443;
+const SMOKE_PORT: u16 = 8443;
+const HTTPS_PORT: u16 = 443;
 const HTTP_PORT: u16 = 80;
 const TARGET_MAX: usize = 64;
 const EXTRA_MAX: usize = 96;
 const BODY_MAX: usize = 240;
-const HOST_MAX: usize = 21;
+/// A Domain Name System name, without a trailing dot.
+const NAME_MAX: usize = 253;
+/// The name, a colon, and a port.
+const HOST_MAX: usize = NAME_MAX + 6;
+
+/// Printed response body. The same size as the Ladybird body region.
+pub const BODY_CAP: usize = 64 * 1024;
 
 /// The line is not a GET or POST this subset accepts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,18 +40,54 @@ pub struct XhError;
 /// Where the shell opens the socket.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Dest {
-    /// Transport Layer Security. The shell connects to the gateway.
+    /// Transport Layer Security to [`Dest::Https::peer`].
     Https {
-        /// Port from the address, or 8443 when the address omits one.
+        /// Smoke gateway, a literal address, or a name to resolve.
+        peer: Peer,
+        /// Port from the address. `host` defaults to 8443. Any other name defaults to 443.
         port: u16,
     },
-    /// Plain Transmission Control Protocol to this address.
+    /// Plain Transmission Control Protocol.
     Http {
-        /// Four decimal octets.
-        addr: [u8; 4],
+        /// Smoke gateway, a literal address, or a name to resolve.
+        peer: Peer,
         /// Port from the address, or 80 when the address omits one.
         port: u16,
     },
+}
+
+/// How the shell chooses the Internet Protocol address.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Peer {
+    /// Four decimal octets. The shell does not query the resolver.
+    Literal([u8; 4]),
+    /// The name `host`. The shell uses the same gateway as `fetch`.
+    Smoke,
+    /// Look the URL host up in the Domain Name System.
+    Resolve,
+}
+
+/// Which certificate store the secure session uses.
+///
+/// `fetch` and `chat` stay on the smoke authority. This value is only the
+/// store for the `xh` line.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Roots {
+    /// The baked-in smoke certificate authority.
+    Smoke,
+    /// The Mozilla roots. A public name does not need the smoke authority.
+    Public,
+}
+
+/// Why [`response_body`] did not copy a body.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BodyWait {
+    /// The headers or a chunk are still incomplete.
+    Partial,
+    /// The body is longer than [`BODY_CAP`], or `out` cannot hold it.
+    TooLarge,
+    /// The message is not a response this subset prints.
+    Bad,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,6 +101,9 @@ enum Method {
 pub struct Call {
     method: Method,
     dest: Dest,
+    roots: Roots,
+    name: [u8; NAME_MAX],
+    name_len: usize,
     host: [u8; HOST_MAX],
     host_len: usize,
     target: [u8; TARGET_MAX],
@@ -73,6 +119,18 @@ impl Call {
     #[must_use]
     pub const fn dest(&self) -> Dest {
         self.dest
+    }
+
+    /// URL host. The secure session uses these bytes as its server name.
+    #[must_use]
+    pub fn server_name(&self) -> &[u8] {
+        &self.name[..self.name_len]
+    }
+
+    /// Certificate store for a secure `xh` line.
+    #[must_use]
+    pub const fn roots(&self) -> Roots {
+        self.roots
     }
 
     fn target(&self) -> &[u8] {
@@ -211,48 +269,138 @@ fn call_from_url(method: Method, url: &[u8]) -> Result<Call, XhError> {
 }
 
 fn https_call(method: Method, rest: &[u8]) -> Result<Call, XhError> {
-    let (host, rest) = split_host(rest)?;
-    if host != b"host" {
-        return Err(XhError);
-    }
-    let (port, rest) = port_or(rest, HTTPS_PORT)?;
-    let pieces = target_of(rest)?;
-    let mut host_buf = [0u8; HOST_MAX];
-    let host_len = format_https_host(port, &mut host_buf)?;
-    blank(method, Dest::Https { port }, &host_buf[..host_len], &pieces)
-}
-
-fn format_https_host(port: u16, out: &mut [u8; HOST_MAX]) -> Result<usize, XhError> {
-    out[..4].copy_from_slice(b"host");
-    if port == HTTPS_PORT {
-        return Ok(4);
-    }
-    out[4] = b':';
-    Ok(5 + put_digits(&mut out[5..], usize::from(port))?)
+    let (name, rest) = split_host(rest)?;
+    let peer = peer_of(name)?;
+    let default_port = if peer == Peer::Smoke {
+        SMOKE_PORT
+    } else {
+        HTTPS_PORT
+    };
+    addressed(method, name, rest, peer, default_port, true)
 }
 
 fn http_call(method: Method, rest: &[u8]) -> Result<Call, XhError> {
-    let (host, rest) = split_host(rest)?;
-    let addr = ipv4(host)?;
-    let (port, rest) = port_or(rest, HTTP_PORT)?;
+    let (name, rest) = split_host(rest)?;
+    let peer = peer_of(name)?;
+    addressed(method, name, rest, peer, HTTP_PORT, false)
+}
+
+fn addressed(
+    method: Method,
+    name: &[u8],
+    rest: &[u8],
+    peer: Peer,
+    default_port: u16,
+    secure: bool,
+) -> Result<Call, XhError> {
+    let (port, rest) = port_or(rest, default_port)?;
     let pieces = target_of(rest)?;
     let mut host_buf = [0u8; HOST_MAX];
-    let host_len = format_http_host(addr, port, &mut host_buf)?;
+    let host_len = format_host(name, port, default_port, &mut host_buf)?;
+    let dest = if secure {
+        Dest::Https { peer, port }
+    } else {
+        Dest::Http { peer, port }
+    };
     blank(
         method,
-        Dest::Http { addr, port },
+        dest,
+        roots_of(peer),
+        name,
         &host_buf[..host_len],
         &pieces,
     )
 }
 
-fn blank(method: Method, dest: Dest, host: &[u8], pieces: &Pieces) -> Result<Call, XhError> {
-    if host.len() > HOST_MAX {
+fn peer_of(name: &[u8]) -> Result<Peer, XhError> {
+    if name == b"host" {
+        return Ok(Peer::Smoke);
+    }
+    if let Ok(addr) = ipv4(name) {
+        return Ok(Peer::Literal(addr));
+    }
+    // `10.0.2` is not an address and not a name this line resolves.
+    if name
+        .iter()
+        .all(|byte| byte.is_ascii_digit() || *byte == b'.')
+    {
+        return Err(XhError);
+    }
+    if dns_name(name) {
+        Ok(Peer::Resolve)
+    } else {
+        Err(XhError)
+    }
+}
+
+fn roots_of(peer: Peer) -> Roots {
+    if peer == Peer::Smoke {
+        Roots::Smoke
+    } else {
+        Roots::Public
+    }
+}
+
+fn dns_name(name: &[u8]) -> bool {
+    if name.is_empty() || name.len() > NAME_MAX {
+        return false;
+    }
+    name.split(|byte| *byte == b'.').all(label_ok)
+}
+
+fn label_ok(label: &[u8]) -> bool {
+    if label.is_empty() || label.len() > 63 {
+        return false;
+    }
+    let Some((&first, _)) = label.split_first() else {
+        return false;
+    };
+    let Some(&last) = label.last() else {
+        return false;
+    };
+    first.is_ascii_alphanumeric()
+        && last.is_ascii_alphanumeric()
+        && label
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+}
+
+fn format_host(
+    name: &[u8],
+    port: u16,
+    default_port: u16,
+    out: &mut [u8],
+) -> Result<usize, XhError> {
+    if name.len() > out.len() {
+        return Err(XhError);
+    }
+    out[..name.len()].copy_from_slice(name);
+    if port == default_port {
+        return Ok(name.len());
+    }
+    let colon = name.len();
+    let slot = out.get_mut(colon).ok_or(XhError)?;
+    *slot = b':';
+    Ok(colon + 1 + put_digits(&mut out[colon + 1..], usize::from(port))?)
+}
+
+fn blank(
+    method: Method,
+    dest: Dest,
+    roots: Roots,
+    name: &[u8],
+    host: &[u8],
+    pieces: &Pieces,
+) -> Result<Call, XhError> {
+    if name.len() > NAME_MAX || host.len() > HOST_MAX {
         return Err(XhError);
     }
     let mut call = Call {
         method,
         dest,
+        roots,
+        name: [0; NAME_MAX],
+        name_len: name.len(),
         host: [0; HOST_MAX],
         host_len: host.len(),
         target: pieces.target,
@@ -262,6 +410,7 @@ fn blank(method: Method, dest: Dest, host: &[u8], pieces: &Pieces) -> Result<Cal
         body: [0; BODY_MAX],
         body_len: 0,
     };
+    call.name[..name.len()].copy_from_slice(name);
     call.host[..host.len()].copy_from_slice(host);
     Ok(call)
 }
@@ -530,23 +679,6 @@ fn push_escape(out: &mut [u8], len: usize, byte: u8) -> Result<usize, XhError> {
     Ok(end)
 }
 
-fn format_http_host(addr: [u8; 4], port: u16, out: &mut [u8; HOST_MAX]) -> Result<usize, XhError> {
-    let mut len = 0usize;
-    for (index, octet) in addr.iter().enumerate() {
-        if index > 0 {
-            out[len] = b'.';
-            len += 1;
-        }
-        len += put_digits(&mut out[len..], usize::from(*octet))?;
-    }
-    if port != HTTP_PORT {
-        out[len] = b':';
-        len += 1;
-        len += put_digits(&mut out[len..], usize::from(port))?;
-    }
-    Ok(len)
-}
-
 fn put_digits(out: &mut [u8], mut value: usize) -> Result<usize, XhError> {
     let mut tmp = [0u8; 5];
     let mut used = 0usize;
@@ -600,4 +732,200 @@ fn split_token(line: &[u8]) -> Result<(&[u8], &[u8]), XhError> {
         return Ok((line, b""));
     };
     Ok((&line[..space], trim_space(&line[space + 1..])))
+}
+
+/// Copy one complete response body into `out`.
+///
+/// Chunked transfer encoding and `Content-Length` are both accepted. A body
+/// longer than [`BODY_CAP`] is [`BodyWait::TooLarge`] and is not truncated.
+///
+/// # Errors
+///
+/// Returns [`BodyWait::Partial`] when the headers or a chunk are incomplete,
+/// [`BodyWait::TooLarge`] when the body does not fit, and [`BodyWait::Bad`]
+/// when the message is outside this subset.
+pub fn response_body(raw: &[u8], out: &mut [u8]) -> Result<usize, BodyWait> {
+    let Some(split) = header_end(raw) else {
+        return Err(BodyWait::Partial);
+    };
+    let headers = &raw[..split];
+    let rest = raw.get(split + 4..).ok_or(BodyWait::Bad)?;
+    if chunked(headers)? {
+        decode_chunks(rest, out)
+    } else {
+        copy_length(headers, rest, out)
+    }
+}
+
+fn header_end(raw: &[u8]) -> Option<usize> {
+    raw.windows(4).position(|window| window == b"\r\n\r\n")
+}
+
+fn chunked(headers: &[u8]) -> Result<bool, BodyWait> {
+    let Some(value) = header_value(headers, b"transfer-encoding") else {
+        return Ok(false);
+    };
+    let mut saw = false;
+    for part in value.split(|byte| *byte == b',') {
+        let part = trim_space(part);
+        if eq_ignore(part, b"chunked") {
+            saw = true;
+        } else {
+            return Err(BodyWait::Bad);
+        }
+    }
+    Ok(saw)
+}
+
+fn copy_length(headers: &[u8], rest: &[u8], out: &mut [u8]) -> Result<usize, BodyWait> {
+    let value = header_value(headers, b"content-length").ok_or(BodyWait::Bad)?;
+    let len = decimal(trim_space(value))?;
+    if len > BODY_CAP || len > out.len() {
+        return Err(BodyWait::TooLarge);
+    }
+    let body = rest.get(..len).ok_or(BodyWait::Partial)?;
+    out[..len].copy_from_slice(body);
+    Ok(len)
+}
+
+fn header_value<'a>(headers: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    let mut rest = skip_line(headers)?;
+    let mut found = None;
+    while !rest.is_empty() {
+        let (line, next) = next_line(rest);
+        if let Some(value) = field(line, name) {
+            found = Some(value);
+        }
+        rest = next;
+    }
+    found
+}
+
+fn skip_line(bytes: &[u8]) -> Option<&[u8]> {
+    let end = bytes.iter().position(|byte| *byte == b'\n')?;
+    bytes.get(end + 1..)
+}
+
+fn next_line(bytes: &[u8]) -> (&[u8], &[u8]) {
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .unwrap_or(bytes.len());
+    let line = bytes[..end].strip_suffix(b"\r").unwrap_or(&bytes[..end]);
+    let next = bytes.get(end + 1..).unwrap_or(b"");
+    (line, next)
+}
+
+fn field<'a>(line: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    let colon = line.iter().position(|byte| *byte == b':')?;
+    if !eq_ignore(&line[..colon], name) {
+        return None;
+    }
+    line.get(colon + 1..)
+}
+
+fn decimal(text: &[u8]) -> Result<usize, BodyWait> {
+    if text.is_empty() || text.len() > 8 || !text.iter().all(u8::is_ascii_digit) {
+        return Err(BodyWait::Bad);
+    }
+    let mut value = 0usize;
+    for &byte in text {
+        value = value
+            .checked_mul(10)
+            .and_then(|sum| sum.checked_add(usize::from(byte - b'0')))
+            .ok_or(BodyWait::TooLarge)?;
+    }
+    Ok(value)
+}
+
+fn decode_chunks(input: &[u8], out: &mut [u8]) -> Result<usize, BodyWait> {
+    let mut pos = 0usize;
+    let mut written = 0usize;
+    loop {
+        let (size, next) = chunk_size(input, pos)?;
+        if size == 0 {
+            return chunk_end(input, next, written);
+        }
+        written = take_chunk(input, next, size, out, written)?;
+        pos = next
+            .checked_add(size)
+            .and_then(|sum| sum.checked_add(2))
+            .ok_or(BodyWait::TooLarge)?;
+    }
+}
+
+fn chunk_size(input: &[u8], pos: usize) -> Result<(usize, usize), BodyWait> {
+    let rest = input.get(pos..).ok_or(BodyWait::Partial)?;
+    let Some(rel) = find_crlf(rest) else {
+        return Err(BodyWait::Partial);
+    };
+    let line = rest[..rel]
+        .split(|byte| *byte == b';')
+        .next()
+        .unwrap_or(b"");
+    let size = parse_hex(trim_space(line))?;
+    Ok((size, pos + rel + 2))
+}
+
+fn take_chunk(
+    input: &[u8],
+    at: usize,
+    size: usize,
+    out: &mut [u8],
+    written: usize,
+) -> Result<usize, BodyWait> {
+    let next = written.checked_add(size).ok_or(BodyWait::TooLarge)?;
+    if next > BODY_CAP || next > out.len() {
+        return Err(BodyWait::TooLarge);
+    }
+    let end = at.checked_add(size).ok_or(BodyWait::TooLarge)?;
+    let crlf = end.checked_add(2).ok_or(BodyWait::Bad)?;
+    if input.len() < crlf {
+        return Err(BodyWait::Partial);
+    }
+    if input.get(end..crlf) != Some(b"\r\n".as_slice()) {
+        return Err(BodyWait::Bad);
+    }
+    out[written..next].copy_from_slice(&input[at..end]);
+    Ok(next)
+}
+
+fn chunk_end(input: &[u8], pos: usize, written: usize) -> Result<usize, BodyWait> {
+    let rest = input.get(pos..).ok_or(BodyWait::Partial)?;
+    if rest.starts_with(b"\r\n") || rest.windows(4).any(|window| window == b"\r\n\r\n") {
+        Ok(written)
+    } else {
+        Err(BodyWait::Partial)
+    }
+}
+
+fn find_crlf(bytes: &[u8]) -> Option<usize> {
+    bytes.windows(2).position(|window| window == b"\r\n")
+}
+
+fn parse_hex(text: &[u8]) -> Result<usize, BodyWait> {
+    if text.is_empty() {
+        return Err(BodyWait::Bad);
+    }
+    if text.len() > 5 {
+        return Err(BodyWait::TooLarge);
+    }
+    let mut value = 0usize;
+    for &byte in text {
+        let digit = hex_digit(byte).ok_or(BodyWait::Bad)?;
+        value = value
+            .checked_mul(16)
+            .and_then(|sum| sum.checked_add(digit))
+            .ok_or(BodyWait::TooLarge)?;
+    }
+    Ok(value)
+}
+
+fn hex_digit(byte: u8) -> Option<usize> {
+    match byte {
+        b'0'..=b'9' => Some(usize::from(byte - b'0')),
+        b'a'..=b'f' => Some(usize::from(byte - b'a') + 10),
+        b'A'..=b'F' => Some(usize::from(byte - b'A') + 10),
+        _ => None,
+    }
 }

@@ -1,4 +1,7 @@
-use lerux_xh::{parse, write_request, Dest, XhError, REQUEST_MAX};
+use lerux_xh::{
+    parse, response_body, write_request, BodyWait, Dest, Peer, Roots, XhError, BODY_CAP,
+    REQUEST_MAX,
+};
 
 fn request(line: &[u8]) -> Vec<u8> {
     let call = parse(line).expect("line");
@@ -10,7 +13,15 @@ fn request(line: &[u8]) -> Vec<u8> {
 #[test]
 fn get_fixture_matches_the_fetch_request() {
     let call = parse(b"GET https://host:8443/fixture.html").expect("line");
-    assert_eq!(call.dest(), Dest::Https { port: 8443 });
+    assert_eq!(call.server_name(), b"host");
+    assert_eq!(call.roots(), Roots::Smoke);
+    assert_eq!(
+        call.dest(),
+        Dest::Https {
+            peer: Peer::Smoke,
+            port: 8443
+        }
+    );
     let fetch = b"GET /fixture.html HTTP/1.1\r\nHost: host\r\nConnection: close\r\n\r\n";
     assert_eq!(request(b"get https://host/fixture.html"), fetch);
     assert_eq!(request(b"GET https://host:8443/fixture.html"), fetch);
@@ -43,7 +54,13 @@ fn a_form_value_is_urlencoded() {
 #[test]
 fn post_form_sets_length_and_leaves_the_target() {
     let call = parse(b"POST https://host:8443/posted q=x").expect("line");
-    assert_eq!(call.dest(), Dest::Https { port: 8443 });
+    assert_eq!(
+        call.dest(),
+        Dest::Https {
+            peer: Peer::Smoke,
+            port: 8443
+        }
+    );
     assert_eq!(
         request(b"POST https://host:8443/posted q=x"),
         b"POST /posted HTTP/1.1\r\nHost: host\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 3\r\nConnection: close\r\n\r\nq=x"
@@ -80,7 +97,7 @@ fn plain_http_uses_the_address_and_port() {
     assert_eq!(
         call.dest(),
         Dest::Http {
-            addr: [10, 0, 2, 2],
+            peer: Peer::Literal([10, 0, 2, 2]),
             port: 18080
         }
     );
@@ -99,12 +116,86 @@ fn a_query_stays_on_the_target() {
 }
 
 #[test]
+fn a_public_name_uses_port_443_and_public_roots() {
+    let call = parse(b"GET https://example.com/").expect("line");
+    assert_eq!(call.server_name(), b"example.com");
+    assert_ne!(call.server_name(), b"host");
+    assert_eq!(call.roots(), Roots::Public);
+    assert_eq!(
+        call.dest(),
+        Dest::Https {
+            peer: Peer::Resolve,
+            port: 443
+        }
+    );
+    assert_eq!(
+        request(b"GET https://example.com:443/"),
+        b"GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"
+    );
+}
+
+#[test]
+fn a_dotted_address_is_not_looked_up() {
+    let secure = parse(b"GET https://1.2.3.4/a").expect("line");
+    assert_eq!(secure.server_name(), b"1.2.3.4");
+    assert_eq!(secure.roots(), Roots::Public);
+    assert_eq!(
+        secure.dest(),
+        Dest::Https {
+            peer: Peer::Literal([1, 2, 3, 4]),
+            port: 443
+        }
+    );
+    let plain = parse(b"GET http://example.com/a").expect("line");
+    assert_eq!(
+        plain.dest(),
+        Dest::Http {
+            peer: Peer::Resolve,
+            port: 80
+        }
+    );
+}
+
+#[test]
+fn a_body_over_512_bytes_is_kept() {
+    let mut raw = b"HTTP/1.1 200 OK\r\nContent-Length: 600\r\n\r\n".to_vec();
+    raw.extend(std::iter::repeat_n(b'a', 600));
+    let mut out = vec![0u8; BODY_CAP];
+    let n = response_body(&raw, &mut out).expect("body");
+    assert!(n > 512);
+    assert_eq!(n, 600);
+    assert_eq!(&out[..n], &raw[raw.len() - 600..]);
+}
+
+#[test]
+fn a_chunked_body_over_512_bytes_is_kept() {
+    let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n258\r\n".to_vec();
+    raw.extend(std::iter::repeat_n(b'b', 600));
+    raw.extend_from_slice(b"\r\n0\r\n\r\n");
+    let mut out = vec![0u8; BODY_CAP];
+    let n = response_body(&raw, &mut out).expect("body");
+    assert!(n > 512);
+    assert_eq!(n, 600);
+    assert!(out[..n].iter().all(|byte| *byte == b'b'));
+}
+
+#[test]
+fn a_body_past_the_cap_is_an_error() {
+    let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 65537\r\n\r\n";
+    let mut out = vec![0u8; BODY_CAP];
+    assert_eq!(response_body(raw, &mut out), Err(BodyWait::TooLarge));
+    assert_eq!(BODY_CAP, 64 * 1024);
+}
+
+#[test]
 fn rejected_lines() {
     let rejected = [
         b"".as_slice(),
         b"PUT https://host/a",
-        b"GET https://example.com/a",
-        b"GET http://host/a",
+        b"GET https://.example/a",
+        b"GET https://example..com/a",
+        b"GET https://-bad.com/a",
+        b"GET http://10.0.2/a",
         b"GET https://host/a q=x",
         b"POST https://host/a q=x r=y",
         b"GET https://host/a Host:other",

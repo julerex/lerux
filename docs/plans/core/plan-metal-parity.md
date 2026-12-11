@@ -133,7 +133,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 
 ## Milestone 2 — Daily shell on the sDDF console
 
-**Status:** not started.
+**Status:** in review. `just test-fs-sddf`, `just test-fetch-sddf`, and `just test-x86-fetch-native` ran `mkdir`, `rm`, `mv`, `stat`, `df`, `ip` or `ip err`, `date` or `date err`, `dmesg`, `edit`, and `reboot`.
 
 **Arch capability.** Base packages: enough built-ins to administer files, the address, the clock, and logs without knowing a channel id. Phase 53 met that bar on the postcard shell. Milestone 17 deleted that shell. The LionsOS shell has a smaller command set (`mkdir`, `write`, `mv`, `rm`, `ls`, `stat`, `cat`, `config get hostname`, `date`, `ps`, `qos`, `dmesg`, `reboot`, and on the fetch image `fetch`, `calc`, `backup`, `source`, `cert`, `edit`, `chat`).
 
@@ -151,7 +151,7 @@ Do not add a postcard message. New queue code uses `lerux-sddf`. Do not invent a
 - `config` is Milestone 3. This milestone only keeps `config get hostname` working.
 - `edit` creates a file through `lerux-posix`. Create of an existing name is rejected.
 - `reboot` prints `reboot`. Where the board sets `qemu.qmp`, the host still sends `system_reset`.
-- A line is at most 80 bytes. A failed command prints its name plus `err`. An unknown or empty command prints `err`.
+- A line is at most 80 bytes. A failed command prints its name plus `err`. An empty line prints `err empty`. An unknown command prints its name, `err`, and `unknown`.
 - Success lines stay the ones the filesystem image already uses (`mkdir ok`, `write ok`, `mv ok`, `rm ok`, `ls ok`, `stat size N`, `stat dir`), plus the new lines this milestone adds. Put those new lines in `support/config/boards/smoke-expects.toml`.
 
 **QEMU.** `just test-fs-sddf`, `just test-fetch-sddf`, and `just test-x86-fetch-native`. Each new line is a script step after `lerux shell ready`.

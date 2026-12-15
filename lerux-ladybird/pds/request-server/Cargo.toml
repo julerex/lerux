@@ -9,7 +9,7 @@ workspace = true
 
 [features]
 # Mozilla roots only. The QEMU ladybird build does not enable this feature.
-board-pc_z97_d3h_i217 = ["lerux-tls/public-roots"]
+board-pc_z97_d3h_i217 = ["lerux-tls/public-roots", "dep:lerux-xh"]
 
 [dependencies]
 lerux-cothread = { path = "../../../userspace/crates/queue/lerux-cothread" }
@@ -17,6 +17,7 @@ lerux-ladybird-http = { path = "../../crates/net/lerux-ladybird-http" }
 lerux-posix = { path = "../../../userspace/crates/net/lerux-posix" }
 lerux-sddf = { path = "../../../userspace/crates/queue/lerux-sddf" }
 lerux-tls = { path = "../../../userspace/crates/net/lerux-tls" }
+lerux-xh = { path = "../../../userspace/crates/net/lerux-xh", optional = true }
 sel4-microkit = { workspace = true }
 smoltcp = { workspace = true, features = [
     "medium-ethernet",

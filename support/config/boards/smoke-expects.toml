@@ -13,8 +13,37 @@ timeout_secs = 60
 unordered = false
 script_timeout_secs = 30
 
-[boards.qemu_virt_aarch64]
+[boards.qemu_virt_aarch64_hello]
 expects = ["lerux: Hello from Rust on seL4 Microkit!"]
+
+[boards.qemu_virt_aarch64]
+expects = ["lerux shell ready"]
+timeout_secs = 180
+script_timeout_secs = 180
+script = [
+  { send = "df\r", expect = "df 4144640 1024" },
+  { send = "mkdir SUB\r", expect = "mkdir ok" },
+  { send = "write NOTE.TXT hello\r", expect = "write ok" },
+  { send = "mv NOTE.TXT MOVED.TXT\r", expect = "mv ok" },
+  { send = "stat MOVED.TXT\r", expect = "size 5" },
+  { send = "rm MOVED.TXT\r", expect = "rm ok" },
+  { send = "ip\r", expect = "ip 10.0.2.15" },
+  { send = "date\r", expect = "date err" },
+  { send = "fetch FIX.TXT\r", expect = "fetch ok" },
+  { send = "cat FIX.TXT\r", expect = "lerux-http-fixture" },
+  { send = "calc (1+2)*3\r", expect = "calc 9" },
+  { send = "write B.TXT hi\r", expect = "write ok" },
+  { send = "backup B.TXT B.BAK\r", expect = "backup ok" },
+  { send = "write C.TXT calc 2+2\r", expect = "write ok" },
+  { send = "source C.TXT\r", expect = "calc 4" },
+  { send = "cert\r", expect = "cert ok" },
+  { send = "edit E.TXT edited\r", expect = "edit ok" },
+  { send = "edit E.TXT again\r", expect = "edit err" },
+  { send = "chat\r", expect = "chat ok" },
+  { send = "xh GET https://host:8443/fixture.html\r", expect = "lerux-http-fixture" },
+  { send = "dmesg\r", expect = "lerux shell ready" },
+  { send = "reboot\r", expect = "lerux shell ready" },
+]
 
 [boards.qemu_virt_riscv64]
 expects = ["lerux: Hello from Rust on seL4 Microkit!"]
@@ -67,34 +96,6 @@ timeout_secs = 120
 [boards.x86_64_generic_net_sddf]
 expects = ["ip 10.0.2.15", "ping ok"]
 timeout_secs = 120
-
-[boards.qemu_virt_aarch64_fetch_sddf]
-expects = ["lerux shell ready"]
-timeout_secs = 180
-script_timeout_secs = 180
-script = [
-  { send = "df\r", expect = "df 4144640 1024" },
-  { send = "mkdir SUB\r", expect = "mkdir ok" },
-  { send = "write NOTE.TXT hello\r", expect = "write ok" },
-  { send = "mv NOTE.TXT MOVED.TXT\r", expect = "mv ok" },
-  { send = "stat MOVED.TXT\r", expect = "size 5" },
-  { send = "rm MOVED.TXT\r", expect = "rm ok" },
-  { send = "ip\r", expect = "ip 10.0.2.15" },
-  { send = "date\r", expect = "date err" },
-  { send = "fetch FIX.TXT\r", expect = "fetch ok" },
-  { send = "cat FIX.TXT\r", expect = "lerux-http-fixture" },
-  { send = "calc (1+2)*3\r", expect = "calc 9" },
-  { send = "write B.TXT hi\r", expect = "write ok" },
-  { send = "backup B.TXT B.BAK\r", expect = "backup ok" },
-  { send = "write C.TXT calc 2+2\r", expect = "write ok" },
-  { send = "source C.TXT\r", expect = "calc 4" },
-  { send = "cert\r", expect = "cert ok" },
-  { send = "edit E.TXT edited\r", expect = "edit ok" },
-  { send = "edit E.TXT again\r", expect = "edit err" },
-  { send = "chat\r", expect = "chat ok" },
-  { send = "dmesg\r", expect = "lerux shell ready" },
-  { send = "reboot\r", expect = "lerux shell ready" },
-]
 
 [boards.qemu_virt_riscv64_fetch_sddf]
 expects = ["lerux shell ready"]

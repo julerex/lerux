@@ -178,7 +178,7 @@ Done.
 
 Landed:
 
-- `lerux-posix` adds `Sockets` and `Tcp`. The shell on `qemu_virt_aarch64_fetch_sddf` owns smoltcp and `lerux-tls`. `fetch FIX.TXT` writes the body of `GET /fixture.html`. `cat` prints that body. Transport Layer Security uses `socket`, `connect`, `send`, and `recv`. There is no `TlsRequest` or `HttpRequest`.
+- `lerux-posix` adds `Sockets` and `Tcp`. The shell on `qemu_virt_aarch64` owns smoltcp and `lerux-tls`. `fetch FIX.TXT` writes the body of `GET /fixture.html`. `cat` prints that body. Transport Layer Security uses `socket`, `connect`, `send`, and `recv`. There is no `TlsRequest` or `HttpRequest`.
 - The image boots the filesystem roles and the network roles. The shell is the one client of each. Its network channels are 3 and 4. The ping image stays on channels 2 and 3.
 - `support/config/boards/smoke-expects.toml` expects `fetch ok` and then `lerux-http-fixture`. The continuous integration job is `fetch-sddf`. The smoke count is 49.
 - Checked on 2026-10-12: `just check` passed, `just check-pd` passed, and `just test-fetch-sddf` printed `fetch ok` and `lerux-http-fixture`.
@@ -208,7 +208,7 @@ Done.
 
 Landed:
 
-- The shell on `qemu_virt_aarch64_fetch_sddf` adds `calc`, `backup`, `source`, `cert`, `edit`, and `chat`. `backup` reads one file and writes another through `lerux-posix`. `edit` creates a file through `lerux-posix`. `source` reads a file and runs each line. `calc` prints `calc N`. `cert` loads the baked-in smoke certificate authority and prints `cert ok`.
+- The shell on `qemu_virt_aarch64` adds `calc`, `backup`, `source`, `cert`, `edit`, `chat`, and `xh`. `backup` reads one file and writes another through `lerux-posix`. `edit` creates a file through `lerux-posix`. `source` reads a file and runs each line. `calc` prints `calc N`. `cert` loads the baked-in smoke certificate authority and prints `cert ok`.
 - `chat` calls `socket`, `connect`, `send`, and `recv`. It sends `chat` to `10.0.2.2` port 18080. The host echo writes those bytes back. `Sockets::close` returns the one socket to empty so `fetch` and `chat` can each connect in the same boot. A second `socket` while one is still open returns errno 24.
 - The board starts the host echo because `qemu.tcp_echo` is true. `support/config/boards/smoke-expects.toml` expects `calc 9`, `backup ok`, `calc 4`, `cert ok`, `edit ok`, and `chat ok`. The continuous integration job stays `fetch-sddf`. The smoke count stays 49.
 - Checked on 2026-10-12: `just check` passed, `just check-pd` passed, and `just test-fetch-sddf` printed those six strings after `fetch ok`.
@@ -308,7 +308,7 @@ Done.
 Landed:
 
 - Guest code under `userspace/` has no `lerux-interface-types` dependency, no `LERUXFS`, and no `NetRequest`. The crates `lerux-interface-types`, `lerux-ipc`, `lerux-fs`, `lerux-fat`, and `lerux-service-async` are not in the tree. Device-framework images, `hello`, and the drivers that did not use those crates stay. The logging serial sink stays for `hello` and the cothread client. The Ladybird-shaped domains stay in the browser specs named above.
-- `just test-browser-sddf` is the browser menu on `qemu_virt_aarch64_browser_sddf`. Bare `just test` boots `qemu_virt_aarch64_ladybird`. `just test-fs-sddf` is the filesystem smoke. `just build` still defaults to `qemu_virt_aarch64`. The continuous integration hello job is `BOARD=qemu_virt_aarch64 just test`. The smoke include list is 19 jobs. `docs/guide/ops/ci.md` and the README use that count.
+- `just test-browser-sddf` is the browser menu on `qemu_virt_aarch64_browser_sddf`. Bare `just test` boots `qemu_virt_aarch64_ladybird`. `just test-fs-sddf` is the filesystem smoke. `just build` still defaults to `qemu_virt_aarch64`. The continuous integration hello job is `BOARD=qemu_virt_aarch64_hello just test`. `just test-fetch-sddf` boots `qemu_virt_aarch64`. The smoke include list is 19 jobs. `docs/guide/ops/ci.md` and the README use that count.
 - The Gigabyte Z97-D3H stays a secondary desk page. This milestone does not remove it, and it does not remove the postcard servers the browser specs still name. The metal target being driven is the Acer Swift X.
 - A board `lerux_image::render_board` accepts, including every name ending in `_sddf` and `x86_64_generic_fs_ahci`, takes its system description from that renderer. The `template` string on those rows is not a file in `userspace/systems/templates`, and `system_vars` on those rows are not substituted. Postcard boards still read the template file.
 - Checked on 2026-10-21. `just check` passed. `just check-pd` passed (51 aarch64 crate combinations and 37 x86_64 crate combinations). On a fresh `support/disk.img`, `just test` printed `lerux shell ready`, the scripted shell lines, and `reboot`.

@@ -557,10 +557,13 @@ mod tests {
         assert!(console.contains("mr=\"ladybird_shell_key\""));
         let shell = pd_block(xml, "shell");
         assert!(shell.contains("mr=\"ladybird_shell_key\""));
+        assert!(shell.contains("mr=\"shell_xh\""));
         assert!(!shell.contains("mr=\"framebuffer\""));
         assert!(!shell.contains("e1000e_regs"));
+        assert!(!shell.contains("net_rx_client"));
         let request = pd_block(xml, "request_server");
         assert!(request.contains("mr=\"net_rx_client_free\""));
+        assert!(request.contains("mr=\"shell_xh\""));
         assert!(!request.contains("e1000e_regs"));
     }
 
@@ -579,6 +582,11 @@ mod tests {
         assert!(xml.contains("<end pd=\"shell\" id=\"0\" pp=\"true\" />"));
         assert_eq!(channel_end_id(xml, "shell", "browser_ui", "browser_ui"), 0);
         assert_eq!(channel_end_id(xml, "shell", "browser_ui", "shell"), 1);
+        assert_eq!(channel_end_id(xml, "shell", "request_server", "shell"), 2);
+        assert_eq!(
+            channel_end_id(xml, "shell", "request_server", "request_server"),
+            3
+        );
         assert_eq!(
             channel_end_id(xml, "web_content", "browser_ui", "web_content"),
             0
@@ -1015,6 +1023,10 @@ mod tests {
         let aarch64_fetch = render_board("qemu_virt_aarch64_fetch_sddf")
             .expect("fetch")
             .expect("aarch64 fetch image");
+        let one_image = render_board("qemu_virt_aarch64")
+            .expect("fetch")
+            .expect("qemu_virt_aarch64 image");
+        assert_eq!(one_image, aarch64_fetch);
         let aarch64_web = render_board("qemu_virt_aarch64_web_sddf")
             .expect("web")
             .expect("aarch64 web image");

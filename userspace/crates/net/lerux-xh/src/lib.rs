@@ -11,8 +11,18 @@
 //! form-urlencoded before it is sent. `:=` and `==` are rejected. A port other
 //! than the default is written on the `Host` line. The shell prints the
 //! response body, at most [`BODY_CAP`] bytes.
+//!
+//! On the Z97 sign-on the shell publishes one line into [`XhPage`].
+//! `request_server` performs that line. The desk does not use the smoke gateway.
 
 #![cfg_attr(not(test), no_std)]
+
+mod page;
+
+pub use page::{
+    XhAsk, XhPage, REQUEST_XH_CHANNEL, SHELL_XH_CHANNEL, XH_PAGE_BYTES, XH_PAGE_REGION,
+    XH_PAGE_VADDR, XH_STATE_ASK, XH_STATE_ERR, XH_STATE_IDLE, XH_STATE_OK,
+};
 
 /// Bytes the shell reserves for one request.
 ///

@@ -102,6 +102,15 @@ const SDDF_SUFFIX: &str = "_sddf";
 /// [`ImageError::UnknownBoard`] when an `_sddf` or `net_e1000e` suffix does not
 /// name a known architecture and image. `pc_z97_d3h_i217` is the desk I217-V.
 pub fn board_registration(board: &str) -> Result<Option<BoardId>, ImageError> {
+    if board == "qemu_virt_aarch64" {
+        return Ok(Some(BoardId {
+            kind: ImageKind::Fetch,
+            mode: Some(Mode::Fetch),
+            arch: Arch::Aarch64,
+            disk: DiskBackend::Virtio,
+            net: NetBackend::Virtio,
+        }));
+    }
     if let Some(id) = ladybird_registration(board) {
         return Ok(Some(id));
     }
@@ -1354,7 +1363,8 @@ fn e1000e_domain(place: &E1000ePlace) -> Domain {
 /// channel is 2 on the console and 0 on the shell. `pp` sits on the shell,
 /// the caller. The shell's notify is channel 1, and channel 0 on `browser_ui`.
 /// Network receive and transmit on `request_server` are 1 and 2, after the
-/// request channel. The driver's rewrite call is channel 3 on both ends.
+/// request channel. The shell's `xh` notify is channel 2, and channel 3 on
+/// `request_server`. The driver's rewrite call is channel 3 on both ends.
 /// `pp` sits on the driver, the caller. The console handles it.
 /// `web_content` keeps paint 0, request 1, image 2, and key 3.
 fn i217_browser_image() -> Image {
@@ -1365,7 +1375,7 @@ fn i217_browser_image() -> Image {
             net_regions(false),
             i217_console_regions(),
             ladybird_shared_regions(),
-            vec![i217_shell_key_region()],
+            vec![i217_shell_key_region(), i217_xh_region()],
         ],
         domains: i217_browser_domains(driver),
         links: i217_browser_links(),
@@ -1401,7 +1411,7 @@ fn i217_browser_domains(driver: Domain) -> Vec<Domain> {
             2,
             None,
             "sddf-request-server.elf",
-            ladybird_request_slots(),
+            i217_request_slots(),
             None,
         ),
         ladybird_image_decoder_desk(),
@@ -1438,6 +1448,12 @@ fn i217_browser_links() -> Vec<Link> {
         pp_b: true,
         order: 11,
     });
+    links.push(Link {
+        a: "shell",
+        b: "request_server",
+        pp_b: false,
+        order: 12,
+    });
     links
 }
 
@@ -1447,8 +1463,25 @@ fn i217_shell() -> Domain {
         1,
         None,
         "sddf-shell.elf",
-        cached(&[lerux_ladybird_gfx::SHELL_KEY_REGION]),
+        cached(&[
+            lerux_ladybird_gfx::SHELL_KEY_REGION,
+            lerux_xh::XH_PAGE_REGION,
+        ]),
         None,
+    )
+}
+
+fn i217_request_slots() -> Vec<Slot> {
+    let mut slots = ladybird_request_slots();
+    slots.extend(cached(&[lerux_xh::XH_PAGE_REGION]));
+    slots
+}
+
+fn i217_xh_region() -> Region {
+    ram(
+        lerux_xh::XH_PAGE_REGION,
+        lerux_xh::XH_PAGE_BYTES,
+        lerux_xh::XH_PAGE_VADDR,
     )
 }
 

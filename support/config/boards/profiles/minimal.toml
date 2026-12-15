@@ -1,10 +1,10 @@
 # Minimal system profile: basic hello over serial.
-# Corresponds to boards like qemu_virt_aarch64, x86_64_generic, etc.
+# The aarch64 hello board is qemu_virt_aarch64_hello. qemu_virt_aarch64 runs xh.
 
 template = "serial-hello.system.template"
 pds = ["hello", "serial-driver"]
 description = "Minimal hello world over serial driver"
-default_board = "qemu_virt_aarch64"
+default_board = "qemu_virt_aarch64_hello"
 # Phase 60: bring-up only.
 trust_class = "minimal"
 

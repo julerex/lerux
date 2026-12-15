@@ -615,9 +615,10 @@ fn feed(session: &mut ClientSession, sockets: &mut Sockets<Stack>, fd: SockFd) -
 
 /// One `xh` line from the Z97 shell.
 ///
-/// `ClientSession::new` on this board uses the Mozilla roots. The smoke
-/// certificate authority is not installed. A name, including `host`, is
-/// resolved. A dotted address is used as written.
+/// The session uses `ClientSession::with_public_roots`: the Mozilla roots and
+/// the public clock. The smoke certificate authority is not installed, and
+/// certificate dates are not checked against the smoke fixture time. A name,
+/// including `host`, is resolved. A dotted address is used as written.
 ///
 /// # Errors
 ///
@@ -653,7 +654,7 @@ fn tls_xh(
     out: &mut [u8],
 ) -> Result<usize, ()> {
     sockets.connect(fd, addr, port).map_err(|_| ())?;
-    let mut session = Box::new(ClientSession::new(name).map_err(|_| ())?);
+    let mut session = Box::new(ClientSession::with_public_roots(name).map_err(|_| ())?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..4096 {

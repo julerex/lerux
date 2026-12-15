@@ -143,6 +143,21 @@ impl Call {
         self.roots
     }
 
+    /// Port the desk opens. The name `host` with no written port uses 443.
+    ///
+    /// The fetch shell still opens that name on the smoke gateway at 8443.
+    /// The desk resolves the name, so the smoke default is not the public port.
+    #[must_use]
+    pub const fn public_port(&self) -> u16 {
+        match self.dest {
+            Dest::Https {
+                peer: Peer::Smoke,
+                port: SMOKE_PORT,
+            } => HTTPS_PORT,
+            Dest::Https { port, .. } | Dest::Http { port, .. } => port,
+        }
+    }
+
     fn target(&self) -> &[u8] {
         &self.target[..self.target_len]
     }

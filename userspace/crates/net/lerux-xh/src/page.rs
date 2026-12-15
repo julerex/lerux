@@ -98,12 +98,12 @@ impl XhPage {
         if name.len() > NAME_CAP {
             return false;
         }
-        let (tls, port, peer) = match call.dest() {
-            Dest::Https { peer, port } => (1, port, peer),
-            Dest::Http { peer, port } => (0, port, peer),
+        let (tls, peer) = match call.dest() {
+            Dest::Https { peer, .. } => (1, peer),
+            Dest::Http { peer, .. } => (0, peer),
         };
         self.tls = tls;
-        self.port = u32::from(port);
+        self.port = u32::from(call.public_port());
         match peer {
             Peer::Literal(addr) => {
                 self.resolve = 0;
@@ -256,6 +256,26 @@ mod tests {
         assert_eq!(shared.body().expect("body"), b"hello\n");
         shared.release();
         assert_eq!(shared.state, XH_STATE_IDLE);
+    }
+
+    #[test]
+    fn the_desk_opens_host_on_the_public_port() {
+        let call = parse(b"GET https://host/").expect("parse");
+        let mut request = [0u8; REQUEST_MAX];
+        let n = write_request(&call, &mut request).expect("request");
+        let mut shared = page();
+        assert!(shared.publish(&call, &request[..n]));
+        let ask = shared.copy_ask().expect("ask");
+        assert!(ask.tls());
+        assert_eq!(ask.port(), 443);
+        assert_eq!(ask.literal(), None);
+        assert_eq!(ask.name(), b"host");
+        let explicit = parse(b"GET https://host:9443/").expect("parse");
+        let mut again = [0u8; REQUEST_MAX];
+        let n = write_request(&explicit, &mut again).expect("request");
+        shared.release();
+        assert!(shared.publish(&explicit, &again[..n]));
+        assert_eq!(shared.copy_ask().expect("ask").port(), 9443);
     }
 
     #[test]

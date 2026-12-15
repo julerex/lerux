@@ -1392,8 +1392,9 @@ fn cmd_chat_shared(rest: &[u8]) {
 /// `xh GET|POST` then the address, optional `Name:Value` headers, and one
 /// `name=value` body on `POST`.
 ///
-/// A secure address reuses the fetch session. A plain address reuses one
-/// chat socket. The response body is written to the serial console.
+/// A secure name other than `host` is resolved and uses the Mozilla roots.
+/// The name `host` stays on the fetch gateway with the smoke authority.
+/// The response body is written to the serial console.
 #[cfg(not(any(
     feature = "board-qemu_virt_aarch64_browser_sddf",
     feature = "board-qemu_virt_riscv64_browser_sddf"
@@ -2316,9 +2317,9 @@ fn cmd_xh(rest: &[u8]) {
         say(b"xh err\n");
         return;
     };
-    let mut body = [0u8; 512];
-    match exchange(&call, &request[..nreq], &mut body) {
-        Ok(n) => print_body(&body[..n]),
+    let copied = exchange(&call, &request[..nreq], xh_body());
+    match copied {
+        Ok(n) => print_body(&xh_body()[..n]),
         Err(()) => say(b"xh err\n"),
     }
 }
@@ -2328,10 +2329,44 @@ fn cmd_xh(rest: &[u8]) {
     feature = "board-qemu_virt_riscv64_fetch_sddf",
     feature = "board-x86_64_generic_fetch_sddf"
 ))]
+struct XhBodyCell(UnsafeCell<[u8; lerux_xh::BODY_CAP]>);
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+// SAFETY: the worker is the only caller. One `xh` line runs at a time.
+unsafe impl Sync for XhBodyCell {}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+static XH_BODY: XhBodyCell = XhBodyCell(UnsafeCell::new([0; lerux_xh::BODY_CAP]));
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
+fn xh_body() -> &'static mut [u8] {
+    // SAFETY: the worker is the only caller, and the previous borrow has ended.
+    unsafe { &mut *XH_BODY.0.get() }
+}
+
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fetch_sddf",
+    feature = "board-qemu_virt_riscv64_fetch_sddf",
+    feature = "board-x86_64_generic_fetch_sddf"
+))]
 fn exchange(call: &Call, request: &[u8], body: &mut [u8]) -> Result<usize, ()> {
     match call.dest() {
-        Dest::Https { port } => net::xh_https(port, request, body),
-        Dest::Http { addr, port } => net::xh_http(addr, port, request, body),
+        Dest::Https { peer, port } => {
+            net::xh_https(peer, port, call.server_name(), call.roots(), request, body)
+        }
+        Dest::Http { peer, port } => net::xh_http(peer, port, call.server_name(), request, body),
     }
 }
 

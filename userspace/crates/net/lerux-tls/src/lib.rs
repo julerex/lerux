@@ -7,6 +7,12 @@
 
 extern crate alloc;
 
+#[cfg(not(target_os = "none"))]
+extern crate std;
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+mod clock;
+
 use alloc::{sync::Arc, vec, vec::Vec};
 use core::{
     cell::OnceCell,
@@ -69,19 +75,22 @@ impl ClientSession {
     pub fn new(server_name: &str) -> Result<Self, TlsError> {
         #[cfg(target_os = "none")]
         install_rng();
+        session_from(client_config()?, server_name)
+    }
 
-        let config = client_config()?;
-        let name = ServerName::try_from(server_name)
-            .map_err(|_| TlsError)?
-            .to_owned();
-        let conn = UnbufferedClientConnection::new(config, name).map_err(|_| TlsError)?;
-        Ok(Self {
-            conn,
-            incoming: Vec::new(),
-            outgoing: Vec::new(),
-            plaintext: Vec::new(),
-            connected: false,
-        })
+    /// A session that trusts the Mozilla roots and not the smoke authority.
+    ///
+    /// `xh` uses this for a name other than `host`. `fetch` keeps [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TlsError`] when `server_name` is not a server name, or the
+    /// client config or connection cannot be built.
+    #[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+    pub fn with_public_roots(server_name: &str) -> Result<Self, TlsError> {
+        #[cfg(target_os = "none")]
+        install_rng();
+        session_from(public_config()?, server_name)
     }
 
     pub fn feed_incoming(&mut self, data: &[u8]) {
@@ -254,6 +263,20 @@ struct ConfigSlot {
 // threads read it only after `ready` is published with a release store.
 unsafe impl Sync for ConfigSlot {}
 
+fn session_from(config: Arc<ClientConfig>, server_name: &str) -> Result<ClientSession, TlsError> {
+    let name = ServerName::try_from(server_name)
+        .map_err(|_| TlsError)?
+        .to_owned();
+    let conn = UnbufferedClientConnection::new(config, name).map_err(|_| TlsError)?;
+    Ok(ClientSession {
+        conn,
+        incoming: Vec::new(),
+        outgoing: Vec::new(),
+        plaintext: Vec::new(),
+        connected: false,
+    })
+}
+
 fn client_config() -> Result<Arc<ClientConfig>, TlsError> {
     static SLOT: ConfigSlot = ConfigSlot {
         busy: AtomicBool::new(false),
@@ -296,6 +319,43 @@ fn store_config(slot: &ConfigSlot) -> Result<Arc<ClientConfig>, TlsError> {
     Ok(cfg)
 }
 
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn public_config() -> Result<Arc<ClientConfig>, TlsError> {
+    static SLOT: ConfigSlot = ConfigSlot {
+        busy: AtomicBool::new(false),
+        ready: AtomicBool::new(false),
+        value: OnceCell::new(),
+    };
+    if let Some(cfg) = published(&SLOT) {
+        return Ok(cfg);
+    }
+    build_public(&SLOT)
+}
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn build_public(slot: &ConfigSlot) -> Result<Arc<ClientConfig>, TlsError> {
+    while slot.busy.swap(true, Ordering::AcqRel) {
+        if let Some(cfg) = published(slot) {
+            return Ok(cfg);
+        }
+        core::hint::spin_loop();
+    }
+    let result = store_public(slot);
+    slot.busy.store(false, Ordering::Release);
+    result
+}
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn store_public(slot: &ConfigSlot) -> Result<Arc<ClientConfig>, TlsError> {
+    if let Some(cfg) = slot.value.get() {
+        return Ok(Arc::clone(cfg));
+    }
+    let cfg = build_public_config()?;
+    let _ = slot.value.set(Arc::clone(&cfg));
+    slot.ready.store(true, Ordering::Release);
+    Ok(cfg)
+}
+
 fn build_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     let provider = crypto_provider();
     let mut roots = RootCertStore::empty();
@@ -317,6 +377,20 @@ fn build_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     ))
 }
 
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+fn build_public_config() -> Result<Arc<ClientConfig>, TlsError> {
+    let provider = crypto_provider();
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let builder = ClientConfig::builder_with_details(Arc::new(provider), Arc::new(PublicTime));
+    let builder = builder
+        .with_safe_default_protocol_versions()
+        .map_err(|_| TlsError)?;
+    Ok(Arc::new(
+        builder.with_root_certificates(roots).with_no_client_auth(),
+    ))
+}
+
 fn crypto_provider() -> rustls::crypto::CryptoProvider {
     #[cfg(target_os = "none")]
     {
@@ -325,6 +399,19 @@ fn crypto_provider() -> rustls::crypto::CryptoProvider {
     #[cfg(not(target_os = "none"))]
     {
         rustls::crypto::ring::default_provider()
+    }
+}
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+#[derive(Debug)]
+struct PublicTime;
+
+#[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+impl rustls::time_provider::TimeProvider for PublicTime {
+    fn current_time(&self) -> Option<UnixTime> {
+        Some(UnixTime::since_unix_epoch(Duration::from_secs(
+            clock::public_unix_now(),
+        )))
     }
 }
 
@@ -466,6 +553,39 @@ mod tests {
         assert_eq!(&plain[..n], b"pong");
     }
 
+    #[cfg(any(feature = "webpki-roots", feature = "public-session"))]
+    #[test]
+    fn xh_public_roots_reject_the_smoke_authority() {
+        assert!(!webpki_roots::TLS_SERVER_ROOTS.is_empty());
+        let mut client = ClientSession::with_public_roots("host").expect("client");
+        let mut server = ServerConnection::new(server_config()).expect("server conn");
+        for _ in 0..64 {
+            match client.drive() {
+                Err(_) | Ok(Status::Closed) => return,
+                Ok(Status::Connected) => panic!("smoke authority was accepted"),
+                Ok(Status::WantSend) => {
+                    let out = client.take_outgoing();
+                    if !out.is_empty() {
+                        server
+                            .read_tls(&mut out.as_slice())
+                            .expect("server read_tls");
+                        let _ = server.process_new_packets();
+                    }
+                }
+                Ok(Status::WantRecv) => {
+                    let mut buf = vec![0u8; OUT_BUF];
+                    match server.write_tls(&mut buf.as_mut_slice()) {
+                        Ok(0) => {}
+                        Ok(n) => client.feed_incoming(&buf[..n]),
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                        Err(e) => panic!("server write_tls: {e}"),
+                    }
+                }
+            }
+        }
+        panic!("smoke authority was not rejected");
+    }
+
     #[cfg(feature = "public-roots")]
     #[test]
     fn public_roots_reject_the_smoke_authority() {
@@ -506,5 +626,154 @@ mod tests {
         let first = ClientSession::new("host").expect("first session");
         let second = ClientSession::new("host").expect("second session");
         let _ = (first, second);
+    }
+}
+
+#[cfg(all(test, feature = "public-session"))]
+mod clock_tests {
+    use super::{session_from, ClientSession, PublicTime, Status, OUT_BUF};
+    use rustls::{pki_types::CertificateDer, ServerConfig, ServerConnection};
+
+    /// 2026-12-11T12:00:00Z. The old public clock never moved past this instant.
+    const FROZEN_UNIX: u64 = 1_796_990_400;
+    /// `lerux-clock-server.pem` notAfter, 2036-08-12T00:00:00Z.
+    const LEAF_NOT_AFTER: u64 = 2_102_112_000;
+
+    #[derive(Debug)]
+    struct At(u64);
+
+    impl rustls::time_provider::TimeProvider for At {
+        fn current_time(&self) -> Option<rustls::pki_types::UnixTime> {
+            Some(rustls::pki_types::UnixTime::since_unix_epoch(
+                core::time::Duration::from_secs(self.0),
+            ))
+        }
+    }
+
+    #[test]
+    fn the_public_clock_moves_past_the_frozen_instant() {
+        let first = super::clock::public_unix_now();
+        assert!(first > FROZEN_UNIX);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(super::clock::public_unix_now() > first);
+    }
+
+    #[test]
+    fn a_leaf_issued_after_the_frozen_instant_is_accepted() {
+        let mut client = clock_client(None);
+        let mut server = ServerConnection::new(clock_server()).expect("server");
+        assert_eq!(finish(&mut client, &mut server), Ok(Status::Connected));
+    }
+
+    #[test]
+    fn not_before_and_expiry_still_fail() {
+        assert_ne!(handshake_at(FROZEN_UNIX), Ok(Status::Connected));
+        assert_ne!(handshake_at(LEAF_NOT_AFTER + 1), Ok(Status::Connected));
+    }
+
+    fn handshake_at(unix: u64) -> Result<Status, ()> {
+        let mut client = clock_client(Some(unix));
+        let mut server = ServerConnection::new(clock_server()).expect("server");
+        finish(&mut client, &mut server)
+    }
+
+    fn clock_client(unix: Option<u64>) -> ClientSession {
+        let time: std::sync::Arc<dyn rustls::time_provider::TimeProvider> = match unix {
+            Some(secs) => std::sync::Arc::new(At(secs)),
+            None => std::sync::Arc::new(PublicTime),
+        };
+        let config = clock_config(time);
+        session_from(config, "clock.lerux").expect("session")
+    }
+
+    fn clock_config(
+        time: std::sync::Arc<dyn rustls::time_provider::TimeProvider>,
+    ) -> std::sync::Arc<rustls::ClientConfig> {
+        let provider = rustls::crypto::ring::default_provider();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(clock_ca()).expect("trust");
+        let builder =
+            rustls::ClientConfig::builder_with_details(std::sync::Arc::new(provider), time);
+        let builder = builder
+            .with_safe_default_protocol_versions()
+            .expect("versions");
+        std::sync::Arc::new(builder.with_root_certificates(roots).with_no_client_auth())
+    }
+
+    fn clock_ca() -> CertificateDer<'static> {
+        let pem = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/lerux-clock-ca.pem"
+        ));
+        let mut reader = &pem[..];
+        rustls_pemfile::certs(&mut reader)
+            .next()
+            .expect("ca")
+            .expect("ca der")
+    }
+
+    fn clock_server() -> std::sync::Arc<ServerConfig> {
+        let cert_pem = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/lerux-clock-server.pem"
+        ));
+        let key_pem = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/lerux-clock-server.key"
+        ));
+        let mut cert_reader = &cert_pem[..];
+        let certs: std::vec::Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
+            .map(|cert| cert.expect("cert"))
+            .collect();
+        let mut key_reader = &key_pem[..];
+        let key = rustls_pemfile::private_key(&mut key_reader)
+            .expect("key parse")
+            .expect("key");
+        std::sync::Arc::new(
+            ServerConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
+                .with_safe_default_protocol_versions()
+                .expect("versions")
+                .with_no_client_auth()
+                .with_single_cert(certs, key)
+                .expect("server config"),
+        )
+    }
+
+    fn finish(client: &mut ClientSession, server: &mut ServerConnection) -> Result<Status, ()> {
+        for _ in 0..32 {
+            match client.drive() {
+                Err(_) => return Err(()),
+                Ok(Status::WantSend) => send_to_server(client, server)?,
+                Ok(Status::WantRecv) => read_from_server(client, server)?,
+                Ok(status @ (Status::Connected | Status::Closed)) => return Ok(status),
+            }
+        }
+        Err(())
+    }
+
+    fn send_to_server(client: &mut ClientSession, server: &mut ServerConnection) -> Result<(), ()> {
+        let out = client.take_outgoing();
+        if out.is_empty() {
+            return Ok(());
+        }
+        server.read_tls(&mut out.as_slice()).map_err(|_| ())?;
+        server.process_new_packets().map_err(|_| ())?;
+        Ok(())
+    }
+
+    fn read_from_server(
+        client: &mut ClientSession,
+        server: &mut ServerConnection,
+    ) -> Result<(), ()> {
+        let mut buf = std::vec![0u8; OUT_BUF];
+        match server.write_tls(&mut buf.as_mut_slice()) {
+            Ok(0) => Ok(()),
+            Ok(n) => {
+                client.feed_incoming(&buf[..n]);
+                Ok(())
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+            Err(_) => Err(()),
+        }
     }
 }

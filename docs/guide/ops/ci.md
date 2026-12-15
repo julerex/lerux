@@ -35,7 +35,7 @@ Local mirror: `just check` (format + clippy for host crates, plus `lerux profile
 
 | Job ID | Command | Notes |
 |--------|---------|-------|
-| `aarch64` | `BOARD=qemu_virt_aarch64 just test` | Serial hello on virt |
+| `aarch64` | `BOARD=qemu_virt_aarch64_hello just test` | Serial hello on virt |
 | `x86_64` | `BOARD=x86_64_generic just test` | COM1 serial |
 | `riscv64` | `just test-riscv` | NS16550 MMIO |
 | `virtio` | `just disk-img && just test-virtio` | aarch64 virtio blk/net + TCP RX |
@@ -43,7 +43,7 @@ Local mirror: `just check` (format + clippy for host crates, plus `lerux profile
 | `serial-sddf` | `just test-serial-sddf` | aarch64 serial driver, transmit virtualiser, receive virtualiser, and one client |
 | `fs-sddf` | `just test-fs-sddf` | aarch64 block driver, serial driver, block and serial virtualisers, File Allocation Table server, and shell. |
 | `net-sddf` | `just test-net-sddf` | aarch64 network driver, serial driver, network and serial virtualisers, one copier, and a smoltcp client |
-| `fetch-sddf` | `just test-fetch-sddf` | aarch64 filesystem and network roles; the shell fetches the https-one fixture |
+| `fetch-sddf` | `just test-fetch-sddf` | `qemu_virt_aarch64`: filesystem and network roles; the shell fetches the fixture and `xh` prints it |
 | `web-sddf` | `just test-web-sddf` | aarch64 filesystem and network roles; the shell serves the seeded hostname file |
 | `browser-sddf` | `just test-browser-sddf` | aarch64 filesystem, network, and graphics roles; the shell prints a browser, maths, and name menu, paints the fixture, fetches it again by resolving `host` at `10.0.2.3` and following one redirect, then evaluates `(1+2)*3`. |
 | `agent-sddf` | `just test-agent-sddf` | aarch64 filesystem and network roles; grok asks the agent to write and read a file |

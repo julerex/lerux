@@ -1217,6 +1217,7 @@ dependencies = [
  "lerux-ladybird-image",
  "lerux-machine",
  "lerux-sddf",
+ "lerux-xh",
 ]
 
 [[package]]
@@ -2307,6 +2308,7 @@ dependencies = [
  "lerux-posix",
  "lerux-sddf",
  "lerux-tls",
+ "lerux-xh",
  "sel4-microkit",
  "smoltcp",
 ]

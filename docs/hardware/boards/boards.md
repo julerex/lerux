@@ -12,13 +12,13 @@ aarch64 init and composed images need the patched SP804 QEMU in [`ci.md`](../../
 
 | Board | Arch | Smoke command | PDs (summary) |
 |-------|------|---------------|---------------|
-| `qemu_virt_aarch64` | aarch64 | `BOARD=qemu_virt_aarch64 just test` | hello + serial |
+| `qemu_virt_aarch64` | aarch64 | `just test-fetch-sddf` | `blk_driver`, `net_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `fatfs`, `net_copy`, `shell` |
+| `qemu_virt_aarch64_hello` | aarch64 | `BOARD=qemu_virt_aarch64_hello just test` | hello + serial |
 | `qemu_virt_aarch64_debug` | aarch64 | `just test-debug` | debug-handler (parent) + crash-demo (child fault) |
 | `qemu_virt_aarch64_serial_sddf` | aarch64 | `just test-serial-sddf` | `serial_driver`, `serial_virt_tx`, `serial_virt_rx`, `serial_client` |
 | `qemu_virt_aarch64_cothread` | aarch64 | `just test-cothread` | `cothread_client`, `cothread_peer`, `serial_driver` |
 | `qemu_virt_aarch64_fs_sddf` | aarch64 | `just test-fs-sddf` | `blk_driver`, `serial_driver`, `blk_virt`, `serial_virt_tx`, `serial_virt_rx`, `fatfs`, `timer_driver`, `shell` |
 | `qemu_virt_aarch64_net_sddf` | aarch64 | `just test-net-sddf` | `net_driver`, `serial_driver`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `net_copy`, `net_client` |
-| `qemu_virt_aarch64_fetch_sddf` | aarch64 | `just test-fetch-sddf` | `blk_driver`, `net_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `fatfs`, `net_copy`, `shell` |
 | `qemu_virt_aarch64_web_sddf` | aarch64 | `just test-web-sddf` | `blk_driver`, `net_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `fatfs`, `net_copy`, `shell` |
 | `qemu_virt_aarch64_browser_sddf` | aarch64 | `just test-browser-sddf` | `blk_driver`, `net_driver`, `gpu_driver`, `serial_driver`, `blk_virt`, `net_virt_tx`, `net_virt_rx`, `serial_virt_tx`, `serial_virt_rx`, `gpu_virt`, `fatfs`, `net_copy`, `shell` |
 | `qemu_virt_aarch64_ladybird` | aarch64 | `just test` | `serial_driver`, `serial_virt_tx`, `serial_virt_rx`, `net_driver`, `net_virt_tx`, `net_virt_rx`, `net_copy`, `gpu_driver`, `gpu_virt`, `web_content`, `request_server`, `image_decoder`, `web_worker`, `browser_ui` |

@@ -171,11 +171,13 @@ qemu-x86-64: disk-img
 alias qemu-x86 := qemu-x86-64
 
 # Bare `just test` boots the Ladybird image.
+# `just build` without BOARD builds `qemu_virt_aarch64`, the image that runs `xh`.
+# Serial hello is `BOARD=qemu_virt_aarch64_hello`.
 # `just test-browser-sddf` is the browser and maths menu.
 # `just test-ladybird` is this same image.
 # A board with a disk rebuilds support/disk.img before QEMU, so a stale
 # local format cannot fail mkdir with "already exists".
-# `BOARD=... just test` still smokes that board. `just build` keeps the hello default.
+# `BOARD=... just test` still smokes that board. `just build` defaults to `qemu_virt_aarch64`.
 test:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -238,9 +240,10 @@ test-net-sddf-riscv:
 test-net-sddf-x86:
     BOARD=x86_64_generic_net_sddf just test
 
-# Milestone 8: shell fetches the https-one fixture over the client's smoltcp
+# Milestone 8: shell fetches the https-one fixture over the client's smoltcp.
+# The board is `qemu_virt_aarch64`. `xh GET https://host:8443/fixture.html` prints the fixture.
 test-fetch-sddf:
-    BOARD=qemu_virt_aarch64_fetch_sddf just test
+    BOARD=qemu_virt_aarch64 just test
 
 test-fetch-sddf-riscv:
     BOARD=qemu_virt_riscv64_fetch_sddf just test

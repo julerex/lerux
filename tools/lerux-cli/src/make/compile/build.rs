@@ -60,7 +60,8 @@ fn write_block_and_net_configs(dir: &Path, board: &str) -> Result<()> {
 }
 
 fn write_client_configs(dir: &Path, board: &str) -> Result<()> {
-    if board == "qemu_virt_aarch64_fetch_sddf"
+    if board == "qemu_virt_aarch64"
+        || board == "qemu_virt_aarch64_fetch_sddf"
         || board == "qemu_virt_riscv64_fetch_sddf"
         || board == "x86_64_generic_fetch_sddf"
         || board == "x86_64_generic_fetch_native"

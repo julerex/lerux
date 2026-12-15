@@ -26,13 +26,16 @@ use lerux_cothread::{
     microkit_cothread_init, microkit_cothread_recv_ntfn, microkit_cothread_spawn,
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+use lerux_ladybird_http::REQUEST_SERVER_WORKER_CHANNEL;
 use lerux_ladybird_http::{
     redirect_keeps_method, CookieJar, Load, RequestPage, BODY_CAP, BODY_VADDR, METHOD_GET,
     METHOD_POST, REQUEST_NET_RX_CHANNEL, REQUEST_NET_TX_CHANNEL, REQUEST_SERVER_CHANNEL,
-    REQUEST_SERVER_WORKER_CHANNEL, REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK,
-    REQUEST_VADDR,
+    REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK, REQUEST_VADDR,
 };
 use lerux_sddf::{net_client_config_t, net_config_check_magic, net_image, SDDF_NET_MAGIC};
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use lerux_xh::{XhPage, REQUEST_XH_CHANNEL, XH_PAGE_VADDR};
 
 const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 // 0x4000 reaches the cothread control block once a request buffer stays live
@@ -40,6 +43,7 @@ const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 // the room those frames need.
 const STACK_SIZE: usize = 0x8000;
 const REQUEST_CH: usize = REQUEST_SERVER_CHANNEL as usize;
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const WORKER_FETCH_CH: usize = REQUEST_SERVER_WORKER_CHANNEL as usize;
 static REPLY: AtomicUsize = AtomicUsize::new(REQUEST_CH);
 const REQUEST_BUF_LEN: usize = 1024;
@@ -90,12 +94,23 @@ impl Handler for HandlerImpl {
     type Error = Infallible;
 
     fn notified(&mut self, channels: ChannelSet) -> Result<(), Self::Error> {
+        #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
         if channels.contains(Channel::new(WORKER_FETCH_CH)) {
             REPLY.store(WORKER_FETCH_CH, Ordering::Relaxed);
             microkit_cothread_recv_ntfn(REQUEST_CH);
         } else if channels.contains(Channel::new(REQUEST_CH)) {
             REPLY.store(REQUEST_CH, Ordering::Relaxed);
             microkit_cothread_recv_ntfn(REQUEST_CH);
+        }
+        #[cfg(feature = "board-pc_z97_d3h_i217")]
+        {
+            if channels.contains(Channel::new(usize::from(REQUEST_XH_CHANNEL))) {
+                microkit_cothread_recv_ntfn(REQUEST_CH);
+            }
+            if channels.contains(Channel::new(REQUEST_CH)) {
+                REPLY.store(REQUEST_CH, Ordering::Relaxed);
+                microkit_cothread_recv_ntfn(REQUEST_CH);
+            }
         }
         net::on_notify(channels);
         Ok(())
@@ -105,9 +120,71 @@ impl Handler for HandlerImpl {
 extern "C" fn worker() {
     loop {
         microkit_cothread_wait_on_channel(REQUEST_CH);
-        let ok = serve();
-        finish(ok);
+        #[cfg(feature = "board-pc_z97_d3h_i217")]
+        serve_desk();
+        #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+        {
+            let ok = serve();
+            finish(ok);
+        }
     }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn serve_desk() {
+    loop {
+        if xh_page().is_ask() {
+            serve_xh();
+            continue;
+        }
+        if request_is_ask() {
+            let ok = serve();
+            finish(ok);
+            continue;
+        }
+        break;
+    }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn request_is_ask() -> bool {
+    fence(Ordering::Acquire);
+    request_page().state == REQUEST_STATE_ASK
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn serve_xh() {
+    let Some(ask) = xh_page().copy_ask() else {
+        xh_page().fail();
+        Channel::new(usize::from(REQUEST_XH_CHANNEL)).notify();
+        return;
+    };
+    let mut body = xh_body();
+    match net::exchange_xh(&ask, &mut body) {
+        Ok(n) => {
+            let _ = xh_page().complete(&body[..n]);
+        }
+        Err(()) => xh_page().fail(),
+    }
+    Channel::new(usize::from(REQUEST_XH_CHANNEL)).notify();
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+#[expect(
+    clippy::slow_vector_initialization,
+    reason = "vec![0; N] would place the response body on the worker stack"
+)]
+fn xh_body() -> alloc::vec::Vec<u8> {
+    let mut body = alloc::vec::Vec::with_capacity(lerux_xh::BODY_CAP);
+    body.resize(lerux_xh::BODY_CAP, 0);
+    body
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn xh_page() -> &'static mut XhPage {
+    // SAFETY: the system description maps `shell_xh` at `XH_PAGE_VADDR`.
+    // The worker is the only caller, and it drops the borrow before it waits.
+    unsafe { &mut *(XH_PAGE_VADDR as *mut XhPage) }
 }
 
 fn serve() -> bool {

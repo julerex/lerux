@@ -36,7 +36,7 @@ just build-sdk      # build Microkit SDK from source (auto-downloads ARM toolcha
 # or: just fetch-sdk   # download prebuilt SDK 2.3.0 (no compile step)
 just qemu           # browser and maths menu on qemu_virt_aarch64_browser_sddf (Ctrl-A x to quit)
 just qemu-x86-64    # filesystem shell on x86_64_generic_fs_sddf
-just run            # hello image on qemu_virt_aarch64 (override with BOARD=… just run)
+just run            # qemu_virt_aarch64, the shell that runs xh (override with BOARD=… just run)
 ```
 
 Smoke test:

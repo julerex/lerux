@@ -13,6 +13,7 @@ multi-client-3 = []
 # Phase 42: UART + single virt client only; apps use serial-virt.
 device-only = []
 board-qemu_virt_aarch64 = ["sel4-pl011-driver"]
+board-qemu_virt_aarch64_hello = ["board-qemu_virt_aarch64"]
 board-qemu_virt_aarch64_virtio = ["board-qemu_virt_aarch64"]
 board-qemu_virt_aarch64_http = ["board-qemu_virt_aarch64"]
 board-qemu_virt_aarch64_html = ["board-qemu_virt_aarch64"]

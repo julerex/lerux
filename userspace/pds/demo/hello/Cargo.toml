@@ -10,6 +10,7 @@ workspace = true
 [features]
 unified-dma = []
 board-qemu_virt_aarch64 = ["serial-ipc"]
+board-qemu_virt_aarch64_hello = ["board-qemu_virt_aarch64"]
 board-qemu_virt_aarch64_virtio = ["serial-ipc", "virtio", "unified-dma"]
 board-qemu_virt_aarch64_composed = ["virtio", "composed-sync", "serial-ipc", "unified-dma"]
 composed-sync = []

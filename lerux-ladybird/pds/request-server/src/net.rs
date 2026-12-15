@@ -505,6 +505,18 @@ fn dhcp_retry() -> dhcpv4::RetryConfig {
     retry
 }
 
+/// One secure session. The desk shares the public Mozilla store so `xh` and
+/// Ladybird do not each parse those roots into the 1 MiB heap.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn open_session(name: &str) -> Result<ClientSession, ()> {
+    ClientSession::with_public_roots(name).map_err(|_| ())
+}
+
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+fn open_session(name: &str) -> Result<ClientSession, ()> {
+    ClientSession::new(name).map_err(|_| ())
+}
+
 fn instant(ms: u64) -> Instant {
     Instant::from_millis(i64::try_from(ms).unwrap_or(i64::MAX))
 }
@@ -519,7 +531,7 @@ fn http_exchange(
     tls_name: &str,
     jar: &mut CookieJar,
 ) -> Result<Fetched, ()> {
-    let mut session = Box::new(ClientSession::new(tls_name).map_err(|_| ())?);
+    let mut session = Box::new(open_session(tls_name)?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..STEPS {
@@ -615,9 +627,8 @@ fn feed(session: &mut ClientSession, sockets: &mut Sockets<Stack>, fd: SockFd) -
 
 /// One `xh` line from the Z97 shell.
 ///
-/// The session uses `ClientSession::with_public_roots`: the Mozilla roots and
-/// the public clock. The smoke certificate authority is not installed, and
-/// certificate dates are not checked against the smoke fixture time. A name,
+/// The session is the same Mozilla store Ladybird uses on this board, with the
+/// public clock. The smoke certificate authority is not installed. A name,
 /// including `host`, is resolved. A dotted address is used as written.
 ///
 /// # Errors
@@ -654,7 +665,7 @@ fn tls_xh(
     out: &mut [u8],
 ) -> Result<usize, ()> {
     sockets.connect(fd, addr, port).map_err(|_| ())?;
-    let mut session = Box::new(ClientSession::with_public_roots(name).map_err(|_| ())?);
+    let mut session = Box::new(open_session(name)?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..4096 {

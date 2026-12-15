@@ -2,6 +2,8 @@
 //!
 //! This test crate links `lerux-ladybird-js` only.
 
+use std::fmt::Write;
+
 use lerux_ladybird_js::{Error, Host, Value};
 
 struct Loader {
@@ -43,5 +45,27 @@ fetch(\"https://host:8443/fixture.html\").then(show);
     assert_eq!(
         host.value,
         Some(Value::String(String::from("<!DOCTYPE html>")))
+    );
+}
+
+#[test]
+fn a_collection_between_import_and_the_promise_keeps_the_body() {
+    let mut source = String::from("function show(body) { hook(body); }\n");
+    // Eleven extra functions fill the sixteen-allocation budget so the next
+    // collection is the one after `fetch` imports the body and before the
+    // promise is allocated.
+    for index in 0..11 {
+        let _ = writeln!(source, "function pad{index}() {{ return {index}; }}");
+    }
+    source.push_str("fetch(\"https://host:8443/fixture.html\").then(show);\n");
+    let mut host = Loader {
+        url: None,
+        body: "kept-body-line",
+        value: None,
+    };
+    lerux_ladybird_js::run_with(&source, &["fetch", "hook"], &mut host).expect("fetch");
+    assert_eq!(
+        host.value,
+        Some(Value::String(String::from("kept-body-line")))
     );
 }

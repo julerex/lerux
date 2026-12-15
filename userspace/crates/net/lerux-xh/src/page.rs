@@ -117,13 +117,12 @@ impl XhPage {
         let Ok(name_len) = u32::try_from(name.len()) else {
             return false;
         };
-        let Ok(request_len) = u32::try_from(request.len()) else {
-            return false;
-        };
         self.name_len = name_len;
         self.name[..name.len()].copy_from_slice(name);
-        self.request_len = request_len;
-        self.request[..request.len()].copy_from_slice(request);
+        let Some(stored) = store_request(&mut self.request, request, call) else {
+            return false;
+        };
+        self.request_len = stored;
         self.body_len = 0;
         fence(Ordering::Release);
         self.state = XH_STATE_ASK;
@@ -211,6 +210,46 @@ impl XhPage {
     }
 }
 
+fn store_request(slot: &mut [u8], request: &[u8], call: &Call) -> Option<u32> {
+    slot.get_mut(..request.len())?.copy_from_slice(request);
+    let stored = if call.host_needs_smoke_port() {
+        stamp_host_port(slot, request.len(), call.public_port())?
+    } else {
+        request.len()
+    };
+    u32::try_from(stored).ok()
+}
+
+/// `write_request` leaves `:8443` off `Host` because that is the fetch default.
+/// A written smoke port on the desk has to name that port.
+fn stamp_host_port(buf: &mut [u8], len: usize, port: u16) -> Option<usize> {
+    let key = b"Host: ";
+    let at = buf
+        .get(..len)?
+        .windows(key.len())
+        .position(|window| window == key)?;
+    let value = at + key.len();
+    let line_end = buf
+        .get(value..len)?
+        .windows(2)
+        .position(|window| window == b"\r\n")?
+        + value;
+    if buf[value..line_end].contains(&b':') {
+        return Some(len);
+    }
+    let mut digits = [0u8; 5];
+    let digit_len = super::put_digits(&mut digits, usize::from(port)).ok()?;
+    let extra = digit_len.checked_add(1)?;
+    let new_len = len.checked_add(extra)?;
+    if new_len > buf.len() {
+        return None;
+    }
+    buf.copy_within(line_end..len, line_end + extra);
+    buf[line_end] = b':';
+    buf[line_end + 1..line_end + extra].copy_from_slice(&digits[..digit_len]);
+    Some(new_len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{XhPage, NAME_CAP, XH_STATE_IDLE};
@@ -276,6 +315,17 @@ mod tests {
         shared.release();
         assert!(shared.publish(&explicit, &again[..n]));
         assert_eq!(shared.copy_ask().expect("ask").port(), 9443);
+        let smoke = parse(b"GET https://host:8443/").expect("parse");
+        let mut smoke_req = [0u8; REQUEST_MAX];
+        let n = write_request(&smoke, &mut smoke_req).expect("request");
+        shared.release();
+        assert!(shared.publish(&smoke, &smoke_req[..n]));
+        let ask = shared.copy_ask().expect("ask");
+        assert_eq!(ask.port(), 8443);
+        assert!(ask
+            .request()
+            .windows(9)
+            .any(|window| window == b"host:8443"));
     }
 
     #[test]

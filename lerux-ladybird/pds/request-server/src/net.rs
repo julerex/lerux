@@ -265,19 +265,20 @@ impl Stack {
     }
 
     fn take_dhcp(&mut self) -> Result<bool, ()> {
-        let Some((address, prefix, router)) = self.dhcp_offer() else {
+        let Some((address, prefix, router, dns)) = self.dhcp_offer() else {
             return Ok(false);
         };
-        self.apply_offer(address, prefix, router)
+        self.apply_offer(address, prefix, router, dns)
     }
 
-    fn dhcp_offer(&mut self) -> Option<(Ipv4Address, u8, Ipv4Address)> {
+    fn dhcp_offer(&mut self) -> Option<(Ipv4Address, u8, Ipv4Address, Option<Ipv4Address>)> {
         let dhcp = self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp);
         match dhcp.poll() {
             Some(Event::Configured(cfg)) => Some((
                 cfg.address.address(),
                 cfg.address.prefix_len(),
                 cfg.router.unwrap_or(GATEWAY),
+                cfg.dns_servers.first().copied(),
             )),
             Some(Event::Deconfigured) | None => None,
         }
@@ -288,6 +289,7 @@ impl Stack {
         address: Ipv4Address,
         prefix: u8,
         router: Ipv4Address,
+        dns: Option<Ipv4Address>,
     ) -> Result<bool, ()> {
         let mut stored = false;
         self.iface.update_ip_addrs(|addrs| {
@@ -305,6 +307,11 @@ impl Stack {
             .add_default_ipv4_route(router)
             .map_err(|_| ())?;
         self.local_ip = address;
+        if let Some(server) = dns {
+            self.sockets
+                .get_mut::<dns::Socket>(self.dns)
+                .update_servers(&[IpAddress::Ipv4(server)]);
+        }
         Ok(true)
     }
 
@@ -498,6 +505,18 @@ fn dhcp_retry() -> dhcpv4::RetryConfig {
     retry
 }
 
+/// One secure session. The desk shares the public Mozilla store so `xh` and
+/// Ladybird do not each parse those roots into the 1 MiB heap.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn open_session(name: &str) -> Result<ClientSession, ()> {
+    ClientSession::with_public_roots(name).map_err(|_| ())
+}
+
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+fn open_session(name: &str) -> Result<ClientSession, ()> {
+    ClientSession::new(name).map_err(|_| ())
+}
+
 fn instant(ms: u64) -> Instant {
     Instant::from_millis(i64::try_from(ms).unwrap_or(i64::MAX))
 }
@@ -512,7 +531,7 @@ fn http_exchange(
     tls_name: &str,
     jar: &mut CookieJar,
 ) -> Result<Fetched, ()> {
-    let mut session = Box::new(ClientSession::new(tls_name).map_err(|_| ())?);
+    let mut session = Box::new(open_session(tls_name)?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..STEPS {
@@ -603,6 +622,108 @@ fn feed(session: &mut ClientSession, sockets: &mut Sockets<Stack>, fd: SockFd) -
         return Err(());
     }
     session.feed_incoming(&buf[..n]);
+    Ok(())
+}
+
+/// One `xh` line from the Z97 shell.
+///
+/// The session is the same Mozilla store Ladybird uses on this board, with the
+/// public clock. The smoke certificate authority is not installed. A name,
+/// including `host`, is resolved. A dotted address is used as written.
+///
+/// # Errors
+///
+/// Returns an error when the lookup, the socket, or the body does not finish.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+#[inline(never)]
+pub fn exchange_xh(ask: &lerux_xh::XhAsk, out: &mut [u8]) -> Result<usize, ()> {
+    let sockets = sockets()?;
+    let name = core::str::from_utf8(ask.name()).map_err(|_| ())?;
+    let addr = match ask.literal() {
+        Some(addr) => addr,
+        None => sockets.with_pipe(|stack| stack.resolve(name))?,
+    };
+    let fd = sockets.socket().map_err(|_| ())?;
+    let result = if ask.tls() {
+        tls_xh(sockets, fd, addr, ask.port(), name, ask.request(), out)
+    } else {
+        plain_xh(sockets, fd, addr, ask.port(), ask.request(), out)
+    };
+    let _ = sockets.close(fd);
+    result
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+#[inline(never)]
+fn tls_xh(
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    addr: [u8; 4],
+    port: u16,
+    name: &str,
+    request: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ()> {
+    sockets.connect(fd, addr, port).map_err(|_| ())?;
+    let mut session = Box::new(open_session(name)?);
+    let mut raw = Vec::new();
+    let mut requested = false;
+    for _ in 0..4096 {
+        if let Some(n) = take_xh(&raw, out)? {
+            return Ok(n);
+        }
+        if step(&mut session, sockets, fd, request, &mut raw, &mut requested).is_err() {
+            if let Some(n) = take_xh(&raw, out)? {
+                return Ok(n);
+            }
+            return Err(());
+        }
+    }
+    take_xh(&raw, out)?.ok_or(())
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn plain_xh(
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    addr: [u8; 4],
+    port: u16,
+    request: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ()> {
+    sockets.connect(fd, addr, port).map_err(|_| ())?;
+    sockets.send(fd, request).map_err(|_| ())?;
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 512];
+    loop {
+        if let Some(n) = take_xh(&raw, out)? {
+            return Ok(n);
+        }
+        let n = sockets.recv(fd, &mut buf).map_err(|_| ())?;
+        if n == 0 {
+            return take_xh(&raw, out)?.ok_or(());
+        }
+        push_xh(&mut raw, &buf[..n])?;
+    }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn take_xh(raw: &[u8], out: &mut [u8]) -> Result<Option<usize>, ()> {
+    match lerux_xh::response_body(raw, out) {
+        Ok(n) => Ok(Some(n)),
+        Err(lerux_xh::BodyWait::Partial) => Ok(None),
+        Err(lerux_xh::BodyWait::TooLarge | lerux_xh::BodyWait::Bad) => Err(()),
+    }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn push_xh(raw: &mut Vec<u8>, bytes: &[u8]) -> Result<(), ()> {
+    let cap = lerux_xh::BODY_CAP.saturating_add(4096);
+    let next = raw.len().checked_add(bytes.len()).ok_or(())?;
+    if next > cap {
+        return Err(());
+    }
+    raw.extend_from_slice(bytes);
     Ok(())
 }
 

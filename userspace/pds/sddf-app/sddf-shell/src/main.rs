@@ -326,6 +326,8 @@ use lerux_swift::{
     format_survey_report, is_setup_wifi, join_up, read_survey_count, survey_choice, write_key,
     write_link_name, write_survey, SURVEY_REPORT_MAX,
 };
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use lerux_xh::{parse, write_request, XhPage, REQUEST_XH_CHANNEL, SHELL_XH_CHANNEL, XH_PAGE_VADDR};
 
 const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 #[cfg(not(feature = "console-out"))]
@@ -587,6 +589,11 @@ fn i217_worker() {
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 const LADYBIRD: Channel = Channel::new(1);
+/// `request_server` performs `xh`. This shell is not the network client.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const XH: Channel = Channel::new(SHELL_XH_CHANNEL as usize);
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const _: () = assert!(SHELL_XH_CHANNEL == 2 && REQUEST_XH_CHANNEL == 3);
 
 /// Hand the framebuffer to `browser_ui` and forward later keys without echo.
 ///
@@ -615,6 +622,48 @@ fn post_note(mut post: impl FnMut(&mut ShellKey) -> bool) {
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
+fn cmd_xh_desk(rest: &[u8]) {
+    let Ok(call) = parse(rest) else {
+        say(b"xh err\n");
+        return;
+    };
+    let mut request = [0u8; lerux_xh::REQUEST_MAX];
+    let Ok(nreq) = write_request(&call, &mut request) else {
+        say(b"xh err\n");
+        return;
+    };
+    if !xh_page().publish(&call, &request[..nreq]) {
+        say(b"xh err\n");
+        return;
+    }
+    XH.notify();
+    microkit_cothread_wait_on_channel(XH.index());
+    let printed = {
+        let page = xh_page();
+        if let Some(body) = page.body() {
+            say(body);
+            if body.last() != Some(&b'\n') {
+                say(b"\n");
+            }
+            true
+        } else {
+            false
+        }
+    };
+    if !printed {
+        say(b"xh err\n");
+    }
+    xh_page().release();
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn xh_page() -> &'static mut XhPage {
+    // SAFETY: the system description maps `shell_xh` at `XH_PAGE_VADDR`.
+    // The worker is the only caller, and it drops the borrow before it waits.
+    unsafe { &mut *(XH_PAGE_VADDR as *mut XhPage) }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
 fn shell_key() -> &'static mut ShellKey {
     // SAFETY: the system description maps one page at `SHELL_KEY_VADDR`.
     // This worker is the only writer, and it drops the borrow before it waits.
@@ -633,6 +682,10 @@ fn dispatch_i217(line: &[u8]) {
     };
     if cmd == b"ladybird" && rest.is_empty() {
         open_ladybird();
+    }
+    if cmd == b"xh" {
+        cmd_xh_desk(rest);
+        return;
     }
     #[cfg(feature = "net-client")]
     if cmd == b"ping" && rest.is_empty() {
@@ -3140,6 +3193,10 @@ impl Handler for HandlerImpl {
         #[cfg(feature = "board-pc_z97_d3h_i217")]
         if channels.contains(LADYBIRD) {
             microkit_cothread_recv_ntfn(LADYBIRD.index());
+        }
+        #[cfg(feature = "board-pc_z97_d3h_i217")]
+        if channels.contains(XH) {
+            microkit_cothread_recv_ntfn(XH.index());
         }
         #[cfg(not(feature = "console-out"))]
         if channels.contains(Channel::new(RX_CH)) {

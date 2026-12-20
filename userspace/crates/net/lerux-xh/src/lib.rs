@@ -11,8 +11,18 @@
 //! form-urlencoded before it is sent. `:=` and `==` are rejected. A port other
 //! than the default is written on the `Host` line. The shell prints the
 //! response body, at most [`BODY_CAP`] bytes.
+//!
+//! On the Z97 sign-on the shell publishes one line into [`XhPage`].
+//! `request_server` performs that line. The desk does not use the smoke gateway.
 
 #![cfg_attr(not(test), no_std)]
+
+mod page;
+
+pub use page::{
+    XhAsk, XhPage, REQUEST_XH_CHANNEL, SHELL_XH_CHANNEL, XH_PAGE_BYTES, XH_PAGE_REGION,
+    XH_PAGE_VADDR, XH_STATE_ASK, XH_STATE_ERR, XH_STATE_IDLE, XH_STATE_OK,
+};
 
 /// Bytes the shell reserves for one request.
 ///
@@ -112,6 +122,8 @@ pub struct Call {
     extra_len: usize,
     body: [u8; BODY_MAX],
     body_len: usize,
+    /// The line wrote `:port`. An omitted port on `host` is the smoke default.
+    port_written: bool,
 }
 
 impl Call {
@@ -131,6 +143,34 @@ impl Call {
     #[must_use]
     pub const fn roots(&self) -> Roots {
         self.roots
+    }
+
+    /// Port the desk opens. The name `host` with no written port uses 443.
+    ///
+    /// A written port stays, including `:8443`. The fetch shell still opens
+    /// that name on the smoke gateway at 8443 when the line omits a port.
+    #[must_use]
+    pub const fn public_port(&self) -> u16 {
+        match self.dest {
+            Dest::Https {
+                peer: Peer::Smoke, ..
+            } if !self.port_written => HTTPS_PORT,
+            Dest::Https { port, .. } | Dest::Http { port, .. } => port,
+        }
+    }
+
+    /// The line wrote the smoke port, so the desk `Host` line must name it.
+    ///
+    /// `write_request` omits `:8443` because that is the fetch default.
+    pub(crate) const fn host_needs_smoke_port(&self) -> bool {
+        self.port_written
+            && matches!(
+                self.dest,
+                Dest::Https {
+                    peer: Peer::Smoke,
+                    port: SMOKE_PORT,
+                }
+            )
     }
 
     fn target(&self) -> &[u8] {
@@ -293,7 +333,7 @@ fn addressed(
     default_port: u16,
     secure: bool,
 ) -> Result<Call, XhError> {
-    let (port, rest) = port_or(rest, default_port)?;
+    let (port, port_written, rest) = port_or(rest, default_port)?;
     let pieces = target_of(rest)?;
     let mut host_buf = [0u8; HOST_MAX];
     let host_len = format_host(name, port, default_port, &mut host_buf)?;
@@ -309,6 +349,7 @@ fn addressed(
         name,
         &host_buf[..host_len],
         &pieces,
+        port_written,
     )
 }
 
@@ -391,6 +432,7 @@ fn blank(
     name: &[u8],
     host: &[u8],
     pieces: &Pieces,
+    port_written: bool,
 ) -> Result<Call, XhError> {
     if name.len() > NAME_MAX || host.len() > HOST_MAX {
         return Err(XhError);
@@ -409,6 +451,7 @@ fn blank(
         extra_len: 0,
         body: [0; BODY_MAX],
         body_len: 0,
+        port_written,
     };
     call.name[..name.len()].copy_from_slice(name);
     call.host[..host.len()].copy_from_slice(host);
@@ -436,9 +479,9 @@ fn host_byte_ok(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-'
 }
 
-fn port_or(rest: &[u8], default: u16) -> Result<(u16, &[u8]), XhError> {
+fn port_or(rest: &[u8], default: u16) -> Result<(u16, bool, &[u8]), XhError> {
     let Some(rest) = rest.strip_prefix(b":") else {
-        return Ok((default, rest));
+        return Ok((default, false, rest));
     };
     let end = rest
         .iter()
@@ -447,7 +490,7 @@ fn port_or(rest: &[u8], default: u16) -> Result<(u16, &[u8]), XhError> {
     if end == 0 {
         return Err(XhError);
     }
-    Ok((parse_port(&rest[..end])?, &rest[end..]))
+    Ok((parse_port(&rest[..end])?, true, &rest[end..]))
 }
 
 fn parse_port(text: &[u8]) -> Result<u16, XhError> {

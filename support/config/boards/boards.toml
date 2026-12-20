@@ -12,7 +12,8 @@
 #                                   Every workflow board has ci = true. A ci = true
 #                                   board can stay out of that list; name it in
 #                                   docs/guide/ops/ci.md. For a board lerux-image renders
-#                                   (names ending in _sddf, qemu_virt_aarch64_ladybird,
+#                                   (names ending in _sddf, qemu_virt_aarch64,
+#                                   qemu_virt_aarch64_ladybird,
 #                                   x86_64_generic_fs_ahci,
 #                                   x86_64_generic_net_e1000e,
 #                                   x86_64_generic_fetch_native, and
@@ -25,7 +26,8 @@
 # lerux-cli derives QEMU args, clippy matrices, disk/helper setup, and CI
 # membership from these fields — adding a board is one TOML entry.
 
-[qemu_virt_aarch64]
+# Serial hello. The default aarch64 image is the fetch shell below.
+[qemu_virt_aarch64_hello]
 arch = "aarch64"
 microkit_board = "qemu_virt_aarch64"
 target = "aarch64-sel4-microkit"
@@ -34,6 +36,18 @@ pds = ["hello", "serial-driver"]
 qemu = {}
 ci = true
 system_vars = { serial_mmio_phys_addr = "0x9_000_000", serial_irq = 33 }
+
+# The one aarch64 virt image that runs `xh`. It is the filesystem shell plus
+# the network roles. There is no separate fetch board to boot.
+[qemu_virt_aarch64]
+arch = "aarch64"
+microkit_board = "qemu_virt_aarch64"
+target = "aarch64-sel4-microkit"
+template = "fetch-sddf.system.template"
+pds = ["sddf-blk-driver", "sddf-blk-virt", "sddf-fatfs", "sddf-net-driver", "sddf-net-virt-tx", "sddf-net-virt-rx", "sddf-net-copy", "sddf-serial-driver", "sddf-serial-virt-tx", "sddf-serial-virt-rx", "sddf-shell"]
+qemu = { disk = "rw", net = "user", https_one = true, tcp_echo = true, qmp = true }
+ci = true
+system_vars = { virtio_mmio_phys_addr = "0xa003000", virtio_blk_irq = 78, virtio_net_irq = 79, serial_mmio_phys_addr = "0x9_000_000", serial_irq = 33 }
 
 [qemu_virt_riscv64]
 arch = "riscv64"
@@ -129,18 +143,6 @@ pds = ["sddf-blk-driver", "sddf-blk-virt", "sddf-fatfs", "sddf-serial-driver", "
 qemu = { disk = "rw", net = "user", qmp = true }
 ci = true
 system_vars = { virtio_mmio_phys_addr = "0xa003000", virtio_blk_irq = 78, serial_mmio_phys_addr = "0x9_000_000", serial_irq = 33 }
-
-# Milestone 8: the shell owns smoltcp and the filesystem client. Virtio-net is
-# the first device at +0xe00. Virtio-blk stays at +0xc00.
-[qemu_virt_aarch64_fetch_sddf]
-arch = "aarch64"
-microkit_board = "qemu_virt_aarch64"
-target = "aarch64-sel4-microkit"
-template = "fetch-sddf.system.template"
-pds = ["sddf-blk-driver", "sddf-blk-virt", "sddf-fatfs", "sddf-net-driver", "sddf-net-virt-tx", "sddf-net-virt-rx", "sddf-net-copy", "sddf-serial-driver", "sddf-serial-virt-tx", "sddf-serial-virt-rx", "sddf-shell"]
-qemu = { disk = "rw", net = "user", https_one = true, tcp_echo = true, qmp = true }
-ci = true
-system_vars = { virtio_mmio_phys_addr = "0xa003000", virtio_blk_irq = 78, virtio_net_irq = 79, serial_mmio_phys_addr = "0x9_000_000", serial_irq = 33 }
 
 # Milestone 11: the same roles. The shell serves the seeded hostname file.
 # Hostfwd maps host port 18080 to guest port 8080.

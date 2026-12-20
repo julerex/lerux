@@ -12,3 +12,4 @@ lerux-ladybird-http = { path = "../../lerux-ladybird/crates/net/lerux-ladybird-h
 lerux-ladybird-image = { path = "../../lerux-ladybird/crates/lerux-ladybird-image" }
 lerux-machine = { path = "../../userspace/crates/desk/lerux-machine", features = ["system-description"] }
 lerux-sddf = { path = "../../userspace/crates/queue/lerux-sddf" }
+lerux-xh = { path = "../../userspace/crates/net/lerux-xh" }

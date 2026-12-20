@@ -108,7 +108,7 @@ mod tests {
     fn rendered_fetch_sddf_system_matches_the_config_constants() {
         let root = repo_root();
         assert_fetch_shell_manifest(&root);
-        let xml = render_system(&root, "qemu_virt_aarch64_fetch_sddf").expect("render fetch image");
+        let xml = render_system(&root, "qemu_virt_aarch64").expect("render fetch image");
         assert_fetch_image_shape(&xml);
         assert_fetch_priorities(&xml);
         assert_fetch_program_images(&xml);
@@ -128,6 +128,8 @@ mod tests {
             !shell_manifest.contains("lerux-logging"),
             "shell manifest stays off the logging crate"
         );
+        assert!(shell_manifest
+            .contains("board-qemu_virt_aarch64 = [\"board-qemu_virt_aarch64_fetch_sddf\"]"));
     }
 
     fn assert_fetch_image_shape(xml: &str) {

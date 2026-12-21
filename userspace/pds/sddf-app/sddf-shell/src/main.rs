@@ -267,7 +267,14 @@ use sel4_microkit_driver_adapters::serial::client::Client;
     feature = "board-qemu_virt_riscv64_fs_sddf",
     feature = "board-x86_64_generic_fs_sddf"
 ))]
-use sel4_microkit::{get_mr, MessageInfo};
+use sel4_microkit::get_mr;
+#[cfg(any(
+    feature = "board-qemu_virt_aarch64_fs_sddf",
+    feature = "board-qemu_virt_riscv64_fs_sddf",
+    feature = "board-x86_64_generic_fs_sddf",
+    feature = "board-pc_z97_d3h_i217"
+))]
+use sel4_microkit::MessageInfo;
 
 use lerux_cothread::{
     microkit_cothread_init, microkit_cothread_recv_ntfn, microkit_cothread_spawn,
@@ -341,6 +348,9 @@ const _: () = assert!(FS_SHELL_SERVER_CHANNEL == 2);
 /// Console byte channel. `console_driver` aliases `serial_driver` in the channel check.
 #[cfg(feature = "console-out")]
 const SERIAL_DRIVER: Channel = Channel::new(0);
+/// Protected-call label for `reboot`. `console-driver` uses this same number.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const CONSOLE_RESET: u64 = 1;
 /// Receive copier. The I217 shell has no filesystem channel, so this is 1.
 #[cfg(all(feature = "net-client", feature = "board-pc_z97_d3h_i217"))]
 const NET_COPY: Channel = Channel::new(1);
@@ -670,6 +680,22 @@ fn shell_key() -> &'static mut ShellKey {
     unsafe { &mut *(SHELL_KEY_VADDR as *mut ShellKey) }
 }
 
+/// Print `reboot`, then ask `console_driver` to reset the machine.
+///
+/// The other `sddf-shell` tables only print `reboot`. This board has no
+/// Quick Emulator, so the console domain writes the reset ports it already
+/// holds. Extra words print `reboot err`.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn cmd_reboot_i217(rest: &[u8]) {
+    if !rest.is_empty() {
+        say(b"reboot err\n");
+        return;
+    }
+    say(b"reboot\n");
+    // The worker is the kernel thread while it is switched in, so the protected call runs here.
+    let _ = SERIAL_DRIVER.pp_call(MessageInfo::new(CONSOLE_RESET, 0));
+}
+
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn dispatch_i217(line: &[u8]) {
     let line = trim(line);
@@ -685,6 +711,10 @@ fn dispatch_i217(line: &[u8]) {
     }
     if cmd == b"xh" {
         cmd_xh_desk(rest);
+        return;
+    }
+    if cmd == b"reboot" {
+        cmd_reboot_i217(rest);
         return;
     }
     #[cfg(feature = "net-client")]

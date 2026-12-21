@@ -24,6 +24,11 @@ use crate::{
     screen::{Damage, Screen},
 };
 
+/// Protected-call label for `reboot` on the I217 shell. The serial byte
+/// protocol stays on label 0. The shell uses this same number.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const CONSOLE_RESET: u64 = 1;
+
 pub struct HandlerImpl {
     device: Device,
     screen: Screen,
@@ -206,6 +211,11 @@ impl Handler for HandlerImpl {
         }
         if channel != self.client {
             unreachable!("unexpected IPC channel");
+        }
+        #[cfg(feature = "board-pc_z97_d3h_i217")]
+        if msg_info.label() == CONSOLE_RESET {
+            self.device.reset_machine(self.usb.pci_config());
+            return Ok(MessageInfo::new(0, 0));
         }
         Ok(match simple_ipc::recv::<Request>(msg_info) {
             Ok(req) => simple_ipc::send(Ok::<_, ErrorResponse>(self.handle_request(&req))),

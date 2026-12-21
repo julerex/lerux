@@ -371,6 +371,7 @@ impl Stack {
     fn echo(&mut self, dest: [u8; 4]) -> bool {
         let start = self.ms;
         let dest = Ipv4Address::new(dest[0], dest[1], dest[2], dest[3]);
+        drain_icmp(self.sockets.get_mut::<icmp::Socket>(self.icmp));
         let mut last_send = None;
         let mut seq_no = 0u16;
         loop {
@@ -378,8 +379,7 @@ impl Stack {
             let now = self.ms;
             let replied = {
                 let socket = self.sockets.get_mut::<icmp::Socket>(self.icmp);
-                if socket.can_recv() {
-                    let _ = socket.recv();
+                if echo_answered(socket, dest, seq_no) {
                     true
                 } else {
                     let due = last_send
@@ -784,6 +784,64 @@ fn send_echo(socket: &mut icmp::Socket<'_>, dest: Ipv4Address, seq_no: u16) {
         .expect("echo queued");
 }
 
+/// Drop packets left from an earlier ping. The socket keeps four of them.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn drain_icmp(socket: &mut icmp::Socket<'_>) {
+    while socket.can_recv() {
+        let _ = socket.recv();
+    }
+}
+
+/// True when `dest` answered one of the echoes already sent.
+///
+/// `sent` is the next sequence number, so a reply is current when its sequence
+/// is below that count. A packet from another host, an echo request, or a
+/// sequence this ping has not sent is discarded.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn echo_answered(socket: &mut icmp::Socket<'_>, dest: Ipv4Address, sent: u16) -> bool {
+    let mut matched = false;
+    while socket.can_recv() {
+        let mut bytes = [0u8; 512];
+        let Ok((n, src)) = socket.recv_slice(&mut bytes) else {
+            break;
+        };
+        if echo_reply_matches(&bytes[..n], src, dest, sent) {
+            matched = true;
+        }
+    }
+    matched
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn echo_reply_matches(bytes: &[u8], src: IpAddress, dest: Ipv4Address, sent: u16) -> bool {
+    if sent == 0 || src != IpAddress::Ipv4(dest) {
+        return false;
+    }
+    let Ok(packet) = Icmpv4Packet::new_checked(bytes) else {
+        return false;
+    };
+    let Ok(repr) = Icmpv4Repr::parse(&packet, &ChecksumCapabilities::default()) else {
+        return false;
+    };
+    matches!(
+        repr,
+        Icmpv4Repr::EchoReply {
+            ident: ECHO_IDENT,
+            seq_no,
+            ..
+        } if seq_no < sent
+    )
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn desk_sock(err: Errno, otherwise: lerux_xh::DeskErr) -> lerux_xh::DeskErr {
+    if err.0 == Errno::ETIMEDOUT {
+        lerux_xh::DeskErr::Timeout
+    } else {
+        otherwise
+    }
+}
+
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 #[inline(never)]
 fn tls_xh(
@@ -797,7 +855,7 @@ fn tls_xh(
 ) -> Result<usize, lerux_xh::DeskErr> {
     sockets
         .connect(fd, addr, port)
-        .map_err(|_| lerux_xh::DeskErr::Connect)?;
+        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Connect))?;
     let mut session = Box::new(open_session(name).map_err(|()| lerux_xh::DeskErr::Tls)?);
     let mut raw = Vec::new();
     let mut requested = false;
@@ -805,14 +863,87 @@ fn tls_xh(
         if let Some(n) = take_xh(&raw, out)? {
             return Ok(n);
         }
-        if step(&mut session, sockets, fd, request, &mut raw, &mut requested).is_err() {
+        if let Err(err) = desk_step(&mut session, sockets, fd, request, &mut raw, &mut requested) {
             if let Some(n) = take_xh(&raw, out)? {
                 return Ok(n);
             }
-            return Err(lerux_xh::DeskErr::Tls);
+            return Err(err);
         }
     }
     take_xh(&raw, out)?.ok_or(lerux_xh::DeskErr::Timeout)
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn desk_step(
+    session: &mut ClientSession,
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    request: &[u8],
+    raw: &mut Vec<u8>,
+    requested: &mut bool,
+) -> Result<(), lerux_xh::DeskErr> {
+    match session.drive().map_err(|_| lerux_xh::DeskErr::Tls)? {
+        Status::WantSend => desk_send(session, sockets, fd),
+        Status::WantRecv => desk_feed(session, sockets, fd),
+        Status::Connected => desk_connected(session, sockets, fd, request, raw, requested),
+        Status::Closed => Err(lerux_xh::DeskErr::Tls),
+    }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn desk_connected(
+    session: &mut ClientSession,
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+    request: &[u8],
+    raw: &mut Vec<u8>,
+    requested: &mut bool,
+) -> Result<(), lerux_xh::DeskErr> {
+    let mut plain = [0u8; 256];
+    let n = session.read_plain(&mut plain);
+    if n > 0 {
+        return push_xh(raw, &plain[..n]);
+    }
+    if !*requested {
+        session
+            .write_plain(request)
+            .map_err(|_| lerux_xh::DeskErr::Tls)?;
+        *requested = true;
+    }
+    if session.has_outgoing() {
+        return desk_send(session, sockets, fd);
+    }
+    desk_feed(session, sockets, fd)
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn desk_send(
+    session: &mut ClientSession,
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+) -> Result<(), lerux_xh::DeskErr> {
+    let pending = session.take_outgoing();
+    sockets
+        .send(fd, &pending)
+        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Tls))?;
+    Ok(())
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn desk_feed(
+    session: &mut ClientSession,
+    sockets: &mut Sockets<Stack>,
+    fd: SockFd,
+) -> Result<(), lerux_xh::DeskErr> {
+    let mut buf = [0u8; 512];
+    let n = sockets
+        .recv(fd, &mut buf)
+        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Tls))?;
+    if n == 0 {
+        return Err(lerux_xh::DeskErr::Tls);
+    }
+    session.feed_incoming(&buf[..n]);
+    Ok(())
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
@@ -826,10 +957,10 @@ fn plain_xh(
 ) -> Result<usize, lerux_xh::DeskErr> {
     sockets
         .connect(fd, addr, port)
-        .map_err(|_| lerux_xh::DeskErr::Connect)?;
+        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Connect))?;
     sockets
         .send(fd, request)
-        .map_err(|_| lerux_xh::DeskErr::Connect)?;
+        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Connect))?;
     let mut raw = Vec::new();
     let mut buf = [0u8; 512];
     loop {
@@ -838,7 +969,7 @@ fn plain_xh(
         }
         let n = sockets
             .recv(fd, &mut buf)
-            .map_err(|_| lerux_xh::DeskErr::Http)?;
+            .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Http))?;
         if n == 0 {
             return take_xh(&raw, out)?.ok_or(lerux_xh::DeskErr::Http);
         }

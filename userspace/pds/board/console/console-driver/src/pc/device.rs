@@ -282,6 +282,45 @@ impl Device {
         self.read_data()
     }
 
+    /// Reset this machine with ports this domain already holds.
+    ///
+    /// The keyboard command port is `0x64`. The PCI configuration range is
+    /// `0xcf8`–`0xcff`, which includes the reset control register at `0xcf9`.
+    /// The pulse and the cold-reset bytes match Linux
+    /// `native_machine_emergency_restart` (`BOOT_KBD`, then `BOOT_CF9_SAFE`).
+    /// Advanced Configuration and Power Interface reset is left out: that
+    /// register is named by the firmware table, and this domain does not map
+    /// those tables.
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    pub fn reset_machine(&self, pci: Option<(u64, u16)>) {
+        const PULSE_RESET: u8 = 0xfe;
+        const CF9_RESET_CPU: u8 = 0x02;
+        const CF9_COLD: u8 = 0x0e;
+        for _ in 0..10 {
+            let _ = self.wait_ibf_clear();
+            Self::spin_short();
+            Self::out8(self.status_cap, self.status_port, PULSE_RESET);
+            Self::spin_short();
+        }
+        let Some((cap, base)) = pci else {
+            return;
+        };
+        // `base` is `0xcf8`. One port up is the reset control register.
+        let cf9 = base.wrapping_add(1);
+        let held = Self::in8(cap, cf9) & !CF9_COLD;
+        Self::out8(cap, cf9, held | CF9_RESET_CPU);
+        Self::spin_short();
+        Self::out8(cap, cf9, held | CF9_COLD);
+        Self::spin_short();
+    }
+
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    fn spin_short() {
+        for _ in 0..SPIN {
+            core::hint::spin_loop();
+        }
+    }
+
     fn write_cell(&self, index: usize, value: u16) {
         #[cfg(not(feature = "board-swift_sfx14_41g"))]
         unsafe {

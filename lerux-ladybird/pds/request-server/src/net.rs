@@ -25,6 +25,12 @@ use smoltcp::{
         IpListenEndpoint, Ipv4Address,
     },
 };
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+use smoltcp::{
+    phy::ChecksumCapabilities,
+    socket::icmp,
+    wire::{Icmpv4Packet, Icmpv4Repr},
+};
 
 use lerux_cothread::microkit_cothread_recv_ntfn;
 use lerux_ladybird_http::{
@@ -45,8 +51,15 @@ const SPINS_PER_VIRTUAL_MS: u32 = 30_000;
 const LIMIT_MS: u64 = 30_000;
 const LOCAL_PORT: u16 = 49152;
 const GATEWAY: Ipv4Address = Ipv4Address::new(10, 0, 2, 2);
+#[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 const DNS_SERVER: Ipv4Address = Ipv4Address::new(10, 0, 2, 3);
 const STEPS: usize = 48;
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const PING_INTERVAL_MS: u64 = 2_000;
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const ECHO_IDENT: u16 = 0x4c58;
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+const ECHO_DATA: [u8; 2] = [0x4c, 0x58];
 
 struct Map {
     rx: net_queue_handle_t,
@@ -201,6 +214,8 @@ struct Stack {
     dhcp: SocketHandle,
     tcp: SocketHandle,
     dns: SocketHandle,
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    icmp: SocketHandle,
     resolved: Option<[u8; 4]>,
     ms: u64,
     op_start: u64,
@@ -218,7 +233,9 @@ impl Stack {
             &mut device,
             Instant::from_millis(0),
         );
-        let (sockets, dhcp, tcp, dns) = socket_set();
+        let (sockets, dhcp, tcp, dns, icmp) = socket_set();
+        #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+        let _ = icmp;
         Self {
             device,
             iface,
@@ -226,6 +243,8 @@ impl Stack {
             dhcp,
             tcp,
             dns,
+            #[cfg(feature = "board-pc_z97_d3h_i217")]
+            icmp,
             resolved: None,
             ms: 0,
             op_start: 0,
@@ -348,6 +367,41 @@ impl Stack {
         }
     }
 
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    fn echo(&mut self, dest: [u8; 4]) -> bool {
+        let start = self.ms;
+        let dest = Ipv4Address::new(dest[0], dest[1], dest[2], dest[3]);
+        let mut last_send = None;
+        let mut seq_no = 0u16;
+        loop {
+            self.poll_iface();
+            let now = self.ms;
+            let replied = {
+                let socket = self.sockets.get_mut::<icmp::Socket>(self.icmp);
+                if socket.can_recv() {
+                    let _ = socket.recv();
+                    true
+                } else {
+                    let due = last_send
+                        .is_none_or(|sent: u64| now.saturating_sub(sent) >= PING_INTERVAL_MS);
+                    if due && socket.can_send() {
+                        send_echo(socket, dest, seq_no);
+                        last_send = Some(now);
+                        seq_no = seq_no.wrapping_add(1);
+                    }
+                    false
+                }
+            };
+            if replied {
+                return true;
+            }
+            if now.saturating_sub(start) >= LIMIT_MS {
+                return false;
+            }
+            self.advance();
+        }
+    }
+
     fn start_dns(&mut self, host: &str) -> Result<dns::QueryHandle, ()> {
         let handle = self.dns;
         let iface = &mut self.iface;
@@ -402,9 +456,15 @@ fn device_from(map: &Map) -> NetDevice {
     )
 }
 
-fn socket_set() -> (SocketSet<'static>, SocketHandle, SocketHandle, SocketHandle) {
+fn socket_set() -> (
+    SocketSet<'static>,
+    SocketHandle,
+    SocketHandle,
+    SocketHandle,
+    SocketHandle,
+) {
     let storage: &'static mut [SocketStorage<'static>] =
-        Box::leak(Box::new([SocketStorage::EMPTY; 4]));
+        Box::leak(Box::new([SocketStorage::EMPTY; 5]));
     let mut sockets = SocketSet::new(storage);
     let mut dhcp = dhcpv4::Socket::new();
     dhcp.set_retry_config(dhcp_retry());
@@ -416,8 +476,34 @@ fn socket_set() -> (SocketSet<'static>, SocketHandle, SocketHandle, SocketHandle
         SocketBuffer::new(tx),
     ));
     let queries: &'static mut [Option<dns::DnsQuery>] = Box::leak(Box::new([None]));
-    let dns = sockets.add(dns::Socket::new(&[IpAddress::Ipv4(DNS_SERVER)], queries));
-    (sockets, dhcp, tcp, dns)
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    let dns_server = IpAddress::Ipv4(DNS_SERVER);
+    // The desk waits for the lease. QEMU's `10.0.2.3` is not a resolver there.
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    let dns_server = IpAddress::Ipv4(Ipv4Address::UNSPECIFIED);
+    let dns = sockets.add(dns::Socket::new(&[dns_server], queries));
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    let icmp = sockets.add(icmp_socket());
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    let icmp = dhcp;
+    (sockets, dhcp, tcp, dns, icmp)
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn icmp_socket() -> icmp::Socket<'static> {
+    let mut socket = icmp::Socket::new(packet_buffer(), packet_buffer());
+    socket
+        .bind(icmp::Endpoint::Ident(ECHO_IDENT))
+        .expect("echo ident binds");
+    socket
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn packet_buffer() -> icmp::PacketBuffer<'static> {
+    let meta: &'static mut [icmp::PacketMetadata] =
+        Box::leak(Box::new([icmp::PacketMetadata::EMPTY; 4]));
+    let payload: &'static mut [u8] = Box::leak(Box::new([0u8; 512]));
+    icmp::PacketBuffer::new(meta, payload)
 }
 
 impl Tcp for Stack {
@@ -633,17 +719,19 @@ fn feed(session: &mut ClientSession, sockets: &mut Sockets<Stack>, fd: SockFd) -
 ///
 /// # Errors
 ///
-/// Returns an error when the lookup, the socket, or the body does not finish.
+/// Returns the step that did not finish.
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 #[inline(never)]
-pub fn exchange_xh(ask: &lerux_xh::XhAsk, out: &mut [u8]) -> Result<usize, ()> {
-    let sockets = sockets()?;
-    let name = core::str::from_utf8(ask.name()).map_err(|_| ())?;
+pub fn exchange_xh(ask: &lerux_xh::XhAsk, out: &mut [u8]) -> Result<usize, lerux_xh::DeskErr> {
+    let sockets = sockets().map_err(|()| lerux_xh::DeskErr::Dhcp)?;
+    let name = core::str::from_utf8(ask.name()).map_err(|_| lerux_xh::DeskErr::Page)?;
     let addr = match ask.literal() {
         Some(addr) => addr,
-        None => sockets.with_pipe(|stack| stack.resolve(name))?,
+        None => sockets
+            .with_pipe(|stack| stack.resolve(name))
+            .map_err(|()| lerux_xh::DeskErr::Dns)?,
     };
-    let fd = sockets.socket().map_err(|_| ())?;
+    let fd = sockets.socket().map_err(|_| lerux_xh::DeskErr::Connect)?;
     let result = if ask.tls() {
         tls_xh(sockets, fd, addr, ask.port(), name, ask.request(), out)
     } else {
@@ -651,6 +739,49 @@ pub fn exchange_xh(ask: &lerux_xh::XhAsk, out: &mut [u8]) -> Result<usize, ()> {
     };
     let _ = sockets.close(fd);
     result
+}
+
+/// One `ping` from the Z97 shell. A name is resolved, then that address is pinged.
+///
+/// # Errors
+///
+/// Returns the step that did not finish.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+#[inline(never)]
+pub fn ping_desk(ask: &lerux_xh::PingAsk) -> Result<[u8; 4], lerux_xh::DeskErr> {
+    let sockets = sockets().map_err(|()| lerux_xh::DeskErr::Dhcp)?;
+    let addr = if let Some(addr) = ask.literal() {
+        addr
+    } else {
+        let name = core::str::from_utf8(ask.name()).map_err(|_| lerux_xh::DeskErr::Dns)?;
+        sockets
+            .with_pipe(|stack| stack.resolve(name))
+            .map_err(|()| lerux_xh::DeskErr::Dns)?
+    };
+    if sockets.with_pipe(|stack| stack.echo(addr)) {
+        Ok(addr)
+    } else {
+        Err(lerux_xh::DeskErr::Reply)
+    }
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn send_echo(socket: &mut icmp::Socket<'_>, dest: Ipv4Address, seq_no: u16) {
+    let repr = Icmpv4Repr::EchoRequest {
+        ident: ECHO_IDENT,
+        seq_no,
+        data: &ECHO_DATA,
+    };
+    let mut bytes = [0u8; 16];
+    let len = repr.buffer_len();
+    assert!(len <= bytes.len(), "echo queued");
+    {
+        let mut packet = Icmpv4Packet::new_unchecked(&mut bytes[..len]);
+        repr.emit(&mut packet, &ChecksumCapabilities::default());
+    }
+    socket
+        .send_slice(&bytes[..len], IpAddress::Ipv4(dest))
+        .expect("echo queued");
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
@@ -663,9 +794,11 @@ fn tls_xh(
     name: &str,
     request: &[u8],
     out: &mut [u8],
-) -> Result<usize, ()> {
-    sockets.connect(fd, addr, port).map_err(|_| ())?;
-    let mut session = Box::new(open_session(name)?);
+) -> Result<usize, lerux_xh::DeskErr> {
+    sockets
+        .connect(fd, addr, port)
+        .map_err(|_| lerux_xh::DeskErr::Connect)?;
+    let mut session = Box::new(open_session(name).map_err(|()| lerux_xh::DeskErr::Tls)?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..4096 {
@@ -676,10 +809,10 @@ fn tls_xh(
             if let Some(n) = take_xh(&raw, out)? {
                 return Ok(n);
             }
-            return Err(());
+            return Err(lerux_xh::DeskErr::Tls);
         }
     }
-    take_xh(&raw, out)?.ok_or(())
+    take_xh(&raw, out)?.ok_or(lerux_xh::DeskErr::Timeout)
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
@@ -690,38 +823,48 @@ fn plain_xh(
     port: u16,
     request: &[u8],
     out: &mut [u8],
-) -> Result<usize, ()> {
-    sockets.connect(fd, addr, port).map_err(|_| ())?;
-    sockets.send(fd, request).map_err(|_| ())?;
+) -> Result<usize, lerux_xh::DeskErr> {
+    sockets
+        .connect(fd, addr, port)
+        .map_err(|_| lerux_xh::DeskErr::Connect)?;
+    sockets
+        .send(fd, request)
+        .map_err(|_| lerux_xh::DeskErr::Connect)?;
     let mut raw = Vec::new();
     let mut buf = [0u8; 512];
     loop {
         if let Some(n) = take_xh(&raw, out)? {
             return Ok(n);
         }
-        let n = sockets.recv(fd, &mut buf).map_err(|_| ())?;
+        let n = sockets
+            .recv(fd, &mut buf)
+            .map_err(|_| lerux_xh::DeskErr::Http)?;
         if n == 0 {
-            return take_xh(&raw, out)?.ok_or(());
+            return take_xh(&raw, out)?.ok_or(lerux_xh::DeskErr::Http);
         }
         push_xh(&mut raw, &buf[..n])?;
     }
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
-fn take_xh(raw: &[u8], out: &mut [u8]) -> Result<Option<usize>, ()> {
+fn take_xh(raw: &[u8], out: &mut [u8]) -> Result<Option<usize>, lerux_xh::DeskErr> {
     match lerux_xh::response_body(raw, out) {
         Ok(n) => Ok(Some(n)),
         Err(lerux_xh::BodyWait::Partial) => Ok(None),
-        Err(lerux_xh::BodyWait::TooLarge | lerux_xh::BodyWait::Bad) => Err(()),
+        Err(lerux_xh::BodyWait::TooLarge) => Err(lerux_xh::DeskErr::Body),
+        Err(lerux_xh::BodyWait::Bad) => Err(lerux_xh::DeskErr::Http),
     }
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
-fn push_xh(raw: &mut Vec<u8>, bytes: &[u8]) -> Result<(), ()> {
+fn push_xh(raw: &mut Vec<u8>, bytes: &[u8]) -> Result<(), lerux_xh::DeskErr> {
     let cap = lerux_xh::BODY_CAP.saturating_add(4096);
-    let next = raw.len().checked_add(bytes.len()).ok_or(())?;
+    let next = raw
+        .len()
+        .checked_add(bytes.len())
+        .ok_or(lerux_xh::DeskErr::Body)?;
     if next > cap {
-        return Err(());
+        return Err(lerux_xh::DeskErr::Body);
     }
     raw.extend_from_slice(bytes);
     Ok(())

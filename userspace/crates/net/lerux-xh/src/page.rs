@@ -1,13 +1,14 @@
-//! Shared page for one `xh` line on the Z97 sign-on.
+//! Shared page for one `xh` or `ping` line on the Z97 sign-on.
 //!
 //! The shell is the producer. `request_server` is the consumer and the Ladybird
 //! network client. A release store of `state` publishes the line. An acquire
 //! load of `state` observes it. The desk resolves every name, including `host`,
-//! and trusts the Mozilla roots. It does not use the smoke gateway.
+//! and trusts the Mozilla roots. It does not use the smoke gateway. A failure
+//! stores [`DeskErr`] so the sign-on can name the step.
 
 use core::sync::atomic::{fence, Ordering};
 
-use super::{Call, Dest, Peer, BODY_CAP, REQUEST_MAX};
+use super::{Call, DeskErr, Dest, Peer, PingDest, BODY_CAP, REQUEST_MAX};
 
 /// Region name in the I217 system description.
 pub const XH_PAGE_REGION: &str = "shell_xh";
@@ -26,11 +27,36 @@ pub const XH_STATE_ASK: u32 = 1;
 pub const XH_STATE_OK: u32 = 2;
 pub const XH_STATE_ERR: u32 = 3;
 
+/// The published line is an `xh` fetch.
+pub const DESK_OP_XH: u32 = 0;
+/// The published line is a `ping`.
+pub const DESK_OP_PING: u32 = 1;
+
 const NAME_CAP: usize = 256;
 
 const _: () = assert!(core::mem::size_of::<XhPage>() <= 0x1_1000);
 const _: () = assert!(XH_PAGE_BYTES == 0x1_1000);
 const _: () = assert!(NAME_CAP >= 253);
+
+/// One published ping, copied out of the page before the echo.
+pub struct PingAsk {
+    literal: Option<[u8; 4]>,
+    name: [u8; NAME_CAP],
+    name_len: usize,
+}
+
+impl PingAsk {
+    /// Dotted address. `None` means the name is resolved.
+    #[must_use]
+    pub const fn literal(&self) -> Option<[u8; 4]> {
+        self.literal
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &[u8] {
+        &self.name[..self.name_len]
+    }
+}
 
 /// One published line, copied out of the page before the socket opens.
 pub struct XhAsk {
@@ -75,6 +101,8 @@ impl XhAsk {
 #[repr(C)]
 pub struct XhPage {
     state: u32,
+    op: u32,
+    err: u32,
     tls: u32,
     port: u32,
     resolve: u32,
@@ -124,9 +152,53 @@ impl XhPage {
         };
         self.request_len = stored;
         self.body_len = 0;
+        self.op = DESK_OP_XH;
+        self.err = DeskErr::None as u32;
         fence(Ordering::Release);
         self.state = XH_STATE_ASK;
         true
+    }
+
+    /// Publish one ping target. False when a line is already in flight.
+    pub fn publish_ping(&mut self, dest: PingDest, name: &[u8]) -> bool {
+        fence(Ordering::Acquire);
+        if self.state != XH_STATE_IDLE || name.len() > NAME_CAP {
+            return false;
+        }
+        match dest {
+            PingDest::Literal(addr) => {
+                self.resolve = 0;
+                self.addr = addr;
+            }
+            PingDest::Name => {
+                if name.is_empty() {
+                    return false;
+                }
+                self.resolve = 1;
+                self.addr = [0; 4];
+            }
+        }
+        let Ok(name_len) = u32::try_from(name.len()) else {
+            return false;
+        };
+        self.name_len = name_len;
+        self.name[..name.len()].copy_from_slice(name);
+        self.request_len = 0;
+        self.body_len = 0;
+        self.tls = 0;
+        self.port = 0;
+        self.op = DESK_OP_PING;
+        self.err = DeskErr::None as u32;
+        fence(Ordering::Release);
+        self.state = XH_STATE_ASK;
+        true
+    }
+
+    /// True when the published line is a ping.
+    #[must_use]
+    pub fn is_ping(&self) -> bool {
+        fence(Ordering::Acquire);
+        self.state == XH_STATE_ASK && self.op == DESK_OP_PING
     }
 
     #[must_use]
@@ -139,7 +211,7 @@ impl XhPage {
     #[must_use]
     pub fn copy_ask(&self) -> Option<XhAsk> {
         fence(Ordering::Acquire);
-        if self.state != XH_STATE_ASK {
+        if self.state != XH_STATE_ASK || self.op != DESK_OP_XH {
             return None;
         }
         let name_len = usize::try_from(self.name_len).ok()?;
@@ -167,27 +239,88 @@ impl XhPage {
         })
     }
 
+    /// Copy the published ping. `None` when the state is not a ping ask.
+    #[must_use]
+    pub fn copy_ping(&self) -> Option<PingAsk> {
+        fence(Ordering::Acquire);
+        if self.state != XH_STATE_ASK || self.op != DESK_OP_PING {
+            return None;
+        }
+        let name_len = usize::try_from(self.name_len).ok()?;
+        if name_len > NAME_CAP {
+            return None;
+        }
+        let mut name = [0u8; NAME_CAP];
+        name[..name_len].copy_from_slice(&self.name[..name_len]);
+        let literal = if self.resolve == 0 {
+            Some(self.addr)
+        } else {
+            None
+        };
+        Some(PingAsk {
+            literal,
+            name,
+            name_len,
+        })
+    }
+
+    /// Mark a ping done and keep the address that answered.
+    pub fn complete_ping(&mut self, addr: [u8; 4]) {
+        self.addr = addr;
+        self.body_len = 0;
+        self.err = DeskErr::None as u32;
+        fence(Ordering::Release);
+        self.state = XH_STATE_OK;
+    }
+
+    /// The address stored for a finished ping.
+    #[must_use]
+    pub fn ping_addr(&self) -> Option<[u8; 4]> {
+        fence(Ordering::Acquire);
+        if self.state != XH_STATE_OK || self.op != DESK_OP_PING {
+            return None;
+        }
+        Some(self.addr)
+    }
+
     /// Store a body and mark the line done.
     pub fn complete(&mut self, body: &[u8]) -> bool {
         if body.len() > BODY_CAP {
-            self.fail();
+            self.fail_with(DeskErr::Body);
             return false;
         }
         let Ok(body_len) = u32::try_from(body.len()) else {
-            self.fail();
+            self.fail_with(DeskErr::Body);
             return false;
         };
         self.body[..body.len()].copy_from_slice(body);
         self.body_len = body_len;
+        self.err = DeskErr::None as u32;
         fence(Ordering::Release);
         self.state = XH_STATE_OK;
         true
     }
 
     pub fn fail(&mut self) {
+        self.fail_with(DeskErr::Page);
+    }
+
+    /// Store why the line failed.
+    pub fn fail_with(&mut self, err: DeskErr) {
         self.body_len = 0;
+        self.err = err as u32;
         fence(Ordering::Release);
         self.state = XH_STATE_ERR;
+    }
+
+    /// The stored failure. [`DeskErr::None`] when the line did not fail.
+    #[must_use]
+    pub fn err(&self) -> DeskErr {
+        fence(Ordering::Acquire);
+        if self.state != XH_STATE_ERR {
+            return DeskErr::None;
+        }
+        DeskErr::from_code(self.err)
     }
 
     /// The finished body. The page stays in that state until [`Self::release`].
@@ -252,8 +385,8 @@ fn stamp_host_port(buf: &mut [u8], len: usize, port: u16) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{XhPage, NAME_CAP, XH_STATE_IDLE};
-    use crate::{parse, write_request, BODY_CAP, REQUEST_MAX};
+    use super::{XhPage, DESK_OP_PING, NAME_CAP, XH_STATE_IDLE};
+    use crate::{parse, parse_ping, write_request, DeskErr, PingDest, BODY_CAP, REQUEST_MAX};
 
     #[expect(
         clippy::large_stack_arrays,
@@ -262,6 +395,8 @@ mod tests {
     fn page() -> XhPage {
         XhPage {
             state: XH_STATE_IDLE,
+            op: 0,
+            err: 0,
             tls: 0,
             port: 0,
             resolve: 0,
@@ -339,9 +474,35 @@ mod tests {
         let ask = shared.copy_ask().expect("ask");
         assert!(!ask.tls());
         assert_eq!(ask.literal(), Some([10, 0, 2, 2]));
-        shared.fail();
+        shared.fail_with(DeskErr::Dns);
         assert!(shared.body().is_none());
+        assert_eq!(shared.err(), DeskErr::Dns);
         shared.release();
         assert!(shared.publish(&call, &request[..n]));
+    }
+
+    #[test]
+    fn a_name_ping_round_trips_on_the_same_page() {
+        let dest = parse_ping(b"google.com").expect("parse");
+        assert_eq!(dest, PingDest::Name);
+        let mut shared = page();
+        assert!(shared.publish_ping(dest, b"google.com"));
+        assert!(shared.is_ping());
+        assert!(shared.copy_ask().is_none());
+        let ask = shared.copy_ping().expect("ping");
+        assert_eq!(ask.literal(), None);
+        assert_eq!(ask.name(), b"google.com");
+        shared.complete_ping([8, 8, 8, 8]);
+        assert_eq!(shared.ping_addr(), Some([8, 8, 8, 8]));
+        shared.release();
+        assert_eq!(shared.state, XH_STATE_IDLE);
+        assert!(shared.publish_ping(PingDest::Literal([8, 8, 8, 8]), b"8.8.8.8"));
+        assert_eq!(
+            shared.copy_ping().expect("literal").literal(),
+            Some([8, 8, 8, 8])
+        );
+        assert_eq!(shared.op, DESK_OP_PING);
+        shared.fail_with(DeskErr::Reply);
+        assert_eq!(shared.err(), DeskErr::Reply);
     }
 }

@@ -13,15 +13,19 @@
 //! response body, at most [`BODY_CAP`] bytes.
 //!
 //! On the Z97 sign-on the shell publishes one line into [`XhPage`].
-//! `request_server` performs that line. The desk does not use the smoke gateway.
+//! `request_server` performs that line, and the same page carries `ping`.
+//! The desk does not use the smoke gateway. A failed line names the step.
 
 #![cfg_attr(not(test), no_std)]
 
+mod desk;
 mod page;
 
+pub use desk::{parse_ping, DeskErr, PingDest};
 pub use page::{
-    XhAsk, XhPage, REQUEST_XH_CHANNEL, SHELL_XH_CHANNEL, XH_PAGE_BYTES, XH_PAGE_REGION,
-    XH_PAGE_VADDR, XH_STATE_ASK, XH_STATE_ERR, XH_STATE_IDLE, XH_STATE_OK,
+    PingAsk, XhAsk, XhPage, DESK_OP_PING, DESK_OP_XH, REQUEST_XH_CHANNEL, SHELL_XH_CHANNEL,
+    XH_PAGE_BYTES, XH_PAGE_REGION, XH_PAGE_VADDR, XH_STATE_ASK, XH_STATE_ERR, XH_STATE_IDLE,
+    XH_STATE_OK,
 };
 
 /// Bytes the shell reserves for one request.

@@ -274,7 +274,11 @@ fn show_paint() {
 }
 
 fn on_key(byte: u8) {
-    if !ladybird_menu().is_open() && !star().on && take_pointer(byte) {
+    if !ladybird_menu().is_open()
+        && !star().on
+        && !BAR_FOLLOW.load(Ordering::Relaxed)
+        && take_pointer(byte)
+    {
         return;
     }
     let mut navigate = [0u8; CMD_CAP];
@@ -670,17 +674,22 @@ fn chrome_byte(
     key: &mut Option<u8>,
     cmd: &mut u32,
 ) -> bool {
-    if byte == 0x13 {
-        BAR_FOLLOW.store(false, Ordering::Relaxed);
-        star_begin();
-        *key = Some(0x13);
-        return true;
-    }
     if BAR_FOLLOW.swap(false, Ordering::Relaxed) {
         *key = Some(byte);
         return true;
     }
-    if byte == 0x05 && !address_line().focused && !star().on && !ladybird_menu().is_open() {
+    if byte == 0x01 || ladybird_menu().is_open() {
+        if ladybird_menu().key(byte) == MenuAction::NewTab {
+            *key = Some(0x14);
+        }
+        return true;
+    }
+    if byte == 0x13 {
+        star_begin();
+        *key = Some(0x13);
+        return true;
+    }
+    if byte == 0x05 && !address_line().focused && !star().on {
         BAR_FOLLOW.store(true, Ordering::Relaxed);
         *key = Some(0x05);
         return true;
@@ -688,12 +697,6 @@ fn chrome_byte(
     if star_edit(byte, navigate, navigate_len) {
         if *navigate_len > 0 {
             *cmd = CMD_BOOKMARK;
-        }
-        return true;
-    }
-    if byte == 0x01 || ladybird_menu().is_open() {
-        if ladybird_menu().key(byte) == MenuAction::NewTab {
-            *key = Some(0x14);
         }
         return true;
     }

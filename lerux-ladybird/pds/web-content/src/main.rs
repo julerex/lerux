@@ -193,6 +193,9 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     };
     // `]` is the smoke's next-tab key. `0x1c` is Ctrl+Tab on a serial line,
     // `0x14` is Ctrl+T, and `0x17` is Ctrl+W.
+    if bar_key(session, queue, byte) {
+        return;
+    }
     if byte == b']' || byte == 0x1c {
         if session.select_other() {
             paint_current(session, false);
@@ -214,9 +217,6 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     if history_key(session, queue, byte) {
         return;
     }
-    if bar_key(session, queue, byte) {
-        return;
-    }
     if byte == b'\t' {
         session.focus_tab();
         return;
@@ -231,7 +231,25 @@ static BAR_ARM: AtomicBool = AtomicBool::new(false);
 
 fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
     // `0x13` is the address-field star. `0x05` arms a bar row, and the next
-    // byte `1` through `4` chooses it.
+    // byte `1` through `4` chooses it. Any other byte while armed clears it.
+    if BAR_ARM.swap(false, Ordering::Relaxed) {
+        let Some(index) = byte.checked_sub(b'1') else {
+            return true;
+        };
+        let index = usize::from(index);
+        if index >= 4 {
+            return true;
+        }
+        if let Some(url) = session.pick_bar(index) {
+            if prepare(session, &url) {
+                queue.enqueue_paint();
+                drain(session, queue);
+            }
+        } else {
+            paint_current(session, false);
+        }
+        return true;
+    }
     if byte == 0x13 {
         session.bookmark_current(None);
         paint_current(session, false);
@@ -241,25 +259,7 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
         BAR_ARM.store(true, Ordering::Relaxed);
         return true;
     }
-    if !BAR_ARM.swap(false, Ordering::Relaxed) {
-        return false;
-    }
-    let Some(index) = byte.checked_sub(b'1') else {
-        return true;
-    };
-    let index = usize::from(index);
-    if index >= 4 {
-        return true;
-    }
-    if let Some(url) = session.pick_bar(index) {
-        if prepare(session, &url) {
-            queue.enqueue_paint();
-            drain(session, queue);
-        }
-    } else {
-        paint_current(session, false);
-    }
-    true
+    false
 }
 
 fn history_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {

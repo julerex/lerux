@@ -20,6 +20,7 @@ fn the_page_starts_under_the_quiet_band() {
         can_back: false,
         can_forward: false,
         menu: 0,
+        find: 0,
     };
     assert!(paint_chrome(
         &mut scanout,
@@ -51,6 +52,7 @@ fn a_packed_strip_paints_the_live_tab_after_a_hole() {
         can_back: false,
         can_forward: false,
         menu: 0,
+        find: 0,
     };
     assert!(paint_chrome(
         &mut scanout,
@@ -77,6 +79,7 @@ fn the_bar_sits_under_the_toolbar_and_the_page_moves_down() {
         can_back: false,
         can_forward: false,
         menu: 4,
+        find: 0,
     };
     let bar = lerux_ladybird_gfx::BarPaint {
         labels: [b"lerux", b"", b"", b""],
@@ -112,6 +115,7 @@ fn hiding_the_bar_clears_the_rows_under_the_page() {
         can_back: false,
         can_forward: false,
         menu: 4,
+        find: 0,
     };
     let bar = lerux_ladybird_gfx::BarPaint {
         labels: [b"lerux", b"", b"", b""],

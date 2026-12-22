@@ -29,3 +29,7 @@ path = "tests/scene/image.rs"
 [[test]]
 name = "navigable"
 path = "tests/scene/navigable.rs"
+
+[[test]]
+name = "find"
+path = "tests/scene/find.rs"

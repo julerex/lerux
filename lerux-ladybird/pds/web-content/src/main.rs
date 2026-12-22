@@ -28,7 +28,7 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_BOOKMARK, CMD_KEY, CMD_NAVIGATE,
+    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_BOOKMARK, CMD_FIND, CMD_KEY, CMD_NAVIGATE,
     CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, SUGGEST_CAP, SUGGEST_SLOTS,
     WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL, WEB_CONTENT_WORKER_CHANNEL,
     WORKER_STATE_OK, WORKER_VADDR,
@@ -44,7 +44,8 @@ use lerux_ladybird_image::{
 };
 use lerux_ladybird_url::Url;
 use lerux_ladybird_web::{
-    run_dom_stream, run_dom_worker, Fetch, MessageSlot, Raster, Session, Task, TaskQueue,
+    run_dom_stream, run_dom_worker, visible_text, Fetch, FindBar, MessageSlot, Raster, Session,
+    Task, TaskQueue,
 };
 
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -105,6 +106,7 @@ impl Handler for HandlerImpl {
 extern "C" fn worker() {
     let mut session = Session::new();
     let mut queue = TaskQueue::default();
+    let mut find = FindBar::new();
     // The QEMU smoke loads the fixture host before the first key. The desk
     // waits for an address. That host is not on the metal network.
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -118,11 +120,11 @@ extern "C" fn worker() {
     loop {
         microkit_cothread_wait_on_channel(KEY_CH);
         fence(Ordering::Acquire);
-        on_command(&mut session, &mut queue);
+        on_command(&mut session, &mut queue, &mut find);
     }
 }
 
-fn on_command(session: &mut Session, queue: &mut TaskQueue) {
+fn on_command(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar) {
     let (cmd, bytes) = {
         let control = control_page();
         let cmd = control.cmd;
@@ -149,6 +151,38 @@ fn on_command(session: &mut Session, queue: &mut TaskQueue) {
     if cmd == CMD_KEY {
         on_key_byte(session, queue, &bytes);
     }
+    if cmd == CMD_FIND
+        && let Some(&byte) = bytes.first()
+    {
+        apply_find(session, find, byte);
+    }
+}
+
+fn apply_find(session: &Session, find: &mut FindBar, byte: u8) {
+    let text = visible_text(session.document());
+    if byte == 0x06 {
+        find.toggle_open();
+    } else if find.is_open() {
+        match byte {
+            0x0e => find.next(),
+            0x10 => find.prev(),
+            0x03 => find.toggle_case(&text),
+            0x7f | 0x08 => find.backspace(&text),
+            byte if (0x20..0x7f).contains(&byte) => find.push(byte, &text),
+            _ => {}
+        }
+    }
+    let (at, total) = find.count();
+    let page = control_page();
+    page.set_find(
+        find.is_open(),
+        u32::try_from(at).unwrap_or(0),
+        u32::try_from(total).unwrap_or(0),
+    );
+    page.bump_paint();
+    fence(Ordering::Release);
+    page.state = CONTROL_STATE_PAINTED;
+    Channel::new(PAINT_CH).notify();
 }
 
 fn on_navigate(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {

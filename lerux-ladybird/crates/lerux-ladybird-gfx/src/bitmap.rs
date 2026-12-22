@@ -1187,6 +1187,8 @@ pub struct TabPaint<'a> {
     /// Menu state. Bit 0 is open, bit 1 is the settings sheet, bit 2 is the
     /// bookmarks bar, and the next byte is the highlighted row.
     pub menu: u32,
+    /// Find bar. Bit 0 is open. Bits 8-15 are the match index. Bits 16-23 are the count.
+    pub find: u32,
 }
 
 /// Rows of the omnibox popup, painted over the top of the page.
@@ -1266,6 +1268,9 @@ pub fn paint_chrome(
             if cursor > width - 8 {
                 break;
             }
+        }
+        if tabs.find & 1 != 0 {
+            paint_find(&mut bitmap, tabs.find);
         }
     }
     if !place_page(scanout, page, tabs, bar) {
@@ -1380,6 +1385,21 @@ fn paint_reload(bitmap: &mut Bitmap<'_>, x: i32, y: i32) {
     }
     for row in 8..19 {
         bitmap.set_pixel(x + 16, y + row - 8, CHROME_TEXT);
+    }
+}
+
+fn paint_find(bitmap: &mut Bitmap<'_>, find: u32) {
+    let y = i32::try_from(ADDRESS_ROWS).unwrap_or(40) - 40;
+    bitmap.fill_rect(Rect::new(0, y, 320, 40), TOOLBAR);
+    let at = (find >> 8) & 0xff;
+    let total = (find >> 16) & 0xff;
+    let mut cursor = 8;
+    for digit in [at, total] {
+        let byte = b'0' + u8::try_from(digit.min(9)).unwrap_or(0);
+        if let Some(mark) = crate::font::glyph(byte as char) {
+            mark.paint(bitmap, cursor, y + 16, CHROME_TEXT);
+        }
+        cursor += crate::font::GLYPH_WIDTH;
     }
 }
 

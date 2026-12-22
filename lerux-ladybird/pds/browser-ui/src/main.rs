@@ -30,9 +30,9 @@ use lerux_cothread::{
 use lerux_ladybird_gfx::ShellNote;
 use lerux_ladybird_gfx::{
     commit_target, BarPaint, Bitmap, ControlPage, LadybirdMenu, MenuAction, Omnibox, PixelLine,
-    PopupPaint, TabPaint, BITMAP_VADDR, CMD_BOOKMARK, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
-    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, POPUP_ROWS, SUGGEST_CAP, SUGGEST_SLOTS,
-    TITLE_CAP,
+    PopupPaint, TabPaint, BITMAP_VADDR, CMD_BOOKMARK, CMD_CAP, CMD_FIND, CMD_KEY, CMD_NAVIGATE,
+    CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, POPUP_ROWS, SUGGEST_CAP,
+    SUGGEST_SLOTS, TITLE_CAP,
 };
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 use lerux_ladybird_gfx::{
@@ -111,6 +111,7 @@ unsafe impl Sync for MenuCell {}
 
 static MENU: MenuCell = MenuCell(UnsafeCell::new(LadybirdMenu::new()));
 static SEEN_PAINT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static FIND_OPEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 const POINTER_CAP: usize = 16;
 
@@ -281,6 +282,13 @@ fn on_key(byte: u8) {
     {
         return;
     }
+    if byte == 0x06 || FIND_OPEN.load(Ordering::Relaxed) {
+        submit(CMD_FIND, &[byte]);
+        if byte == 0x06 {
+            FIND_OPEN.store(!FIND_OPEN.load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+        return;
+    }
     let mut navigate = [0u8; CMD_CAP];
     let mut navigate_len = 0;
     let mut key = None;
@@ -372,6 +380,7 @@ fn tab_view<'a>(
             &titles[2][..lens[2]],
             &titles[3][..lens[3]],
         ],
+        find: control_page().find,
     }
 }
 

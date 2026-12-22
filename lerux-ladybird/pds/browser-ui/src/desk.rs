@@ -6,9 +6,12 @@
 
 use sel4_microkit::{memory_region_symbol, Channel};
 
-use lerux_desk::{desk_gop_paint, fill_background, paint_text_row, Pen};
+use core::cell::UnsafeCell;
+
+use lerux_desk::{desk_gop_paint, fill_background, Pen};
 use lerux_ladybird_gfx::{
-    ShellKey, ShellNote, BITMAP_VADDR, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SHELL_KEY_VADDR,
+    paint_chrome, ShellKey, ShellNote, BITMAP_VADDR, FRAME_BYTES, SCANOUT_BYTES, SCANOUT_HEIGHT,
+    SHELL_KEY_VADDR,
 };
 
 /// Shell notify. The console link is channel 0 on the shell, so this end is 0.
@@ -26,7 +29,14 @@ pub fn poll() -> Option<ShellNote> {
     page.take()
 }
 
-/// Clear the firmware buffer, paint `address` on the first cell row, and copy the page.
+struct ScanCell(UnsafeCell<[u8; SCANOUT_BYTES]>);
+
+// SAFETY: the worker is the only painter.
+unsafe impl Sync for ScanCell {}
+
+static SCANOUT: ScanCell = ScanCell(UnsafeCell::new([0; SCANOUT_BYTES]));
+
+/// Clear the firmware buffer and paint the same chrome band the Quick Emulator scanout uses.
 pub fn present(address: &[u8]) {
     let mode_ptr = memory_region_symbol!(mode_record_vaddr: *mut u8).as_ptr();
     // SAFETY: the system description maps one page at the mode record.
@@ -34,7 +44,7 @@ pub fn present(address: &[u8]) {
     let Some(paint) = desk_gop_paint(record) else {
         return;
     };
-    if paint.height < 16 {
+    if paint.height == 0 {
         return;
     }
     let pen = Pen {
@@ -49,18 +59,21 @@ pub fn present(address: &[u8]) {
     // SAFETY: `desk_gop_paint` keeps `offset + len` inside the mapped aperture.
     let frame = unsafe { core::slice::from_raw_parts_mut(base.add(paint.offset), paint.len) };
     fill_background(frame, pen);
-    paint_text_row(frame, pen, 0, address);
-    blit_page(frame, pen);
+    // SAFETY: the system description maps `FRAME_BYTES` at `BITMAP_VADDR`.
+    // `SCANOUT` is exclusive to this worker.
+    let page = unsafe { core::slice::from_raw_parts(BITMAP_VADDR as *const u8, FRAME_BYTES) };
+    let scanout = unsafe { &mut *SCANOUT.0.get() };
+    if !paint_chrome(scanout, page, address) {
+        return;
+    }
+    blit_scanout(frame, pen, scanout);
 }
 
-fn blit_page(frame: &mut [u8], pen: Pen) {
-    // SAFETY: the system description maps `FRAME_BYTES` at `BITMAP_VADDR`.
-    let page = unsafe { core::slice::from_raw_parts(BITMAP_VADDR as *const u8, FRAME_BYTES) };
-    let width = usize::try_from(FRAME_WIDTH).unwrap_or(0);
-    let height = usize::try_from(FRAME_HEIGHT).unwrap_or(0);
+fn blit_scanout(frame: &mut [u8], pen: Pen, scanout: &[u8]) {
+    let width = 320usize;
+    let height = usize::try_from(SCANOUT_HEIGHT).unwrap_or(0);
     for y in 0..height {
-        let dest_y = 16 + y;
-        if dest_y >= pen.height {
+        if y >= pen.height {
             break;
         }
         for x in 0..width {
@@ -68,10 +81,10 @@ fn blit_page(frame: &mut [u8], pen: Pen) {
                 break;
             }
             let at = (y * width + x) * 4;
-            let Some(pixel) = page.get(at..at + 4) else {
+            let Some(pixel) = scanout.get(at..at + 4) else {
                 return;
             };
-            write_pixel(frame, pen, x, dest_y, pixel[2], pixel[1], pixel[0]);
+            write_pixel(frame, pen, x, y, pixel[2], pixel[1], pixel[0]);
         }
     }
 }

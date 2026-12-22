@@ -1,0 +1,23 @@
+use lerux_ladybird_gfx::{
+    paint_chrome, Bitmap, Color, ADDRESS_ROWS, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH,
+    SCANOUT_BYTES, SCANOUT_HEIGHT, STRIP, TAB_STRIP_PX, TOOLBAR, TOOLBAR_PX,
+};
+
+#[test]
+fn the_page_starts_under_the_quiet_band() {
+    assert_eq!(TAB_STRIP_PX, 35);
+    assert_eq!(TOOLBAR_PX, 40);
+    assert_eq!(ADDRESS_ROWS, 75);
+    assert_eq!(SCANOUT_HEIGHT, FRAME_HEIGHT + ADDRESS_ROWS);
+    let mut page = vec![0xff; FRAME_BYTES];
+    page[..4].copy_from_slice(&Color::BLACK.to_bytes());
+    let mut scanout = vec![0; SCANOUT_BYTES];
+    assert!(paint_chrome(&mut scanout, &page, b""));
+    let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");
+    assert_eq!(view.pixel(0, 0), Some(STRIP));
+    assert_eq!(view.pixel(0, 34), Some(STRIP));
+    assert_eq!(view.pixel(0, 35), Some(TOOLBAR));
+    assert_eq!(view.pixel(0, 74), Some(TOOLBAR));
+    assert_eq!(view.pixel(0, 75), Some(Color::BLACK));
+    assert_eq!(view.pixel(1, 75), Some(Color::WHITE));
+}

@@ -14,8 +14,8 @@ use sel4_microkit::Channel;
 
 use lerux_cothread::microkit_cothread_wait_on_channel;
 use lerux_ladybird_gfx::{
-    glyph, Bitmap, Color, ADDRESS_BYTES, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, FRAME_BYTES,
-    FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT,
+    paint_chrome, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, FRAME_BYTES, FRAME_WIDTH, SCANOUT_BYTES,
+    SCANOUT_HEIGHT,
 };
 use lerux_sddf::{
     gpu_dequeue_resp, gpu_enqueue_req, gpu_formats_t, gpu_image, gpu_queue_handle_t,
@@ -28,8 +28,8 @@ const GPU_CH: usize = BROWSER_UI_GPU_CHANNEL as usize;
 const RESOURCE_ID: u32 = 1;
 
 const _: () = assert!(FRAME_BYTES == 0x1_4000);
-const _: () = assert!(SCANOUT_BYTES == 0x1_9000);
-const _: () = assert!(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD == 0x1_9000);
+const _: () = assert!(SCANOUT_BYTES == 0x2_B700);
+const _: () = assert!(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD == 0x2_C000);
 
 struct QueueCell(UnsafeCell<MaybeUninit<gpu_queue_handle_t>>);
 
@@ -62,8 +62,8 @@ pub fn install() {
 pub fn present(address: &[u8], tabs: u32, active: u32) -> Result<(), ()> {
     let rect = frame_rect();
     request_display()?;
-    copy_frame();
-    paint_address(address, tabs, active);
+    paint_client(address);
+    let _ = (tabs, active);
     if !FRAMED.load(Ordering::Relaxed) {
         create_frame(rect)?;
         FRAMED.store(true, Ordering::Relaxed);
@@ -128,70 +128,14 @@ fn transfer_frame(rect: gpu_rect_t) -> Result<(), ()> {
     submit(flush)
 }
 
-fn copy_frame() {
-    // SAFETY: the page bitmap is `FRAME_BYTES`. The client buffer is the page
-    // plus the address line. The display-info response has already returned.
-    // The page lands below that line.
-    unsafe {
-        core::ptr::copy_nonoverlapping(
-            BITMAP_VADDR as *const u8,
-            (gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8).wrapping_add(ADDRESS_BYTES),
-            FRAME_BYTES,
-        );
-    }
-}
-
-fn paint_address(text: &[u8], tabs: u32, active: u32) {
-    let bytes = unsafe {
+fn paint_client(address: &[u8]) {
+    // SAFETY: the page bitmap is `FRAME_BYTES`. The client buffer holds the
+    // chrome band and that page. Display info has already returned.
+    let page = unsafe { core::slice::from_raw_parts(BITMAP_VADDR as *const u8, FRAME_BYTES) };
+    let scanout = unsafe {
         core::slice::from_raw_parts_mut(gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8, SCANOUT_BYTES)
     };
-    let Some(mut bitmap) = Bitmap::new(bytes, FRAME_WIDTH, SCANOUT_HEIGHT) else {
-        return;
-    };
-    let bar = Color {
-        b: 0x60,
-        g: 0x30,
-        r: 0x10,
-        a: 0xff,
-    };
-    let width = i32::try_from(FRAME_WIDTH).unwrap_or(0);
-    let rows = i32::try_from(lerux_ladybird_gfx::ADDRESS_ROWS).unwrap_or(0);
-    for y in 0..rows {
-        for x in 0..width {
-            bitmap.set_pixel(x, y, bar);
-        }
-    }
-    let count = tabs.clamp(1, 2);
-    let strip = i32::try_from(count).unwrap_or(1) * 8;
-    let mut cursor = 4;
-    for &byte in text {
-        if let Some(glyph) = glyph(byte as char) {
-            glyph.paint(&mut bitmap, cursor, 4, Color::WHITE);
-        }
-        cursor += 8;
-        if cursor > width - strip - 8 {
-            break;
-        }
-    }
-    paint_tabs(&mut bitmap, count, active, width);
-}
-
-fn paint_tabs(bitmap: &mut Bitmap<'_>, count: u32, active: u32, width: i32) {
-    let dim = Color {
-        b: 0xaa,
-        g: 0xaa,
-        r: 0xaa,
-        a: 0xff,
-    };
-    for index in 0..count {
-        let place = i32::try_from(count - index).unwrap_or(1);
-        let x = width - 8 * place;
-        let color = if index == active { Color::WHITE } else { dim };
-        let label = if index == 0 { '1' } else { '2' };
-        if let Some(mark) = glyph(label) {
-            mark.paint(bitmap, x, 0, color);
-        }
-    }
+    let _ = paint_chrome(scanout, page, address);
 }
 
 fn next_id() -> u32 {

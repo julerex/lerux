@@ -47,6 +47,16 @@ impl Memory {
         });
     }
 
+    /// Replace the title of the latest visit when it is still `url`.
+    pub fn retitle(&mut self, url: &str, title: &str) {
+        let Some(last) = self.visits.last_mut() else {
+            return;
+        };
+        if last.url == url {
+            last.title = String::from(title);
+        }
+    }
+
     /// Save `url`. A second save of the same URL returns false.
     pub fn add(&mut self, url: &str, title: &str, folder: Option<&str>) -> bool {
         if url.is_empty() || self.bookmarks.iter().any(|mark| mark.url == url) {

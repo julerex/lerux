@@ -664,6 +664,15 @@ impl Session {
         }
     }
 
+    /// Store the title after deferred scripts have run.
+    pub fn refresh_visit(&mut self) {
+        let url = self.active_ref().url().map(ToString::to_string);
+        let title = self.document().title_text().to_string();
+        if let Some(url) = url {
+            self.memory.retitle(&url, &title);
+        }
+    }
+
     fn revisit<F>(
         &mut self,
         delta: isize,

@@ -404,6 +404,12 @@ fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
     }));
     assert_eq!(session.visit(0), Some(("https://host:8443/a.html", "a")));
     assert!(session.bookmark_current(Some("later")));
+    assert!(session.document_mut().set_title_text("scripted"));
+    session.refresh_visit();
+    assert_eq!(
+        session.visit(0),
+        Some(("https://host:8443/a.html", "scripted"))
+    );
     assert!(!session.bookmark_current(None));
     assert_eq!(
         session.bookmark(0),

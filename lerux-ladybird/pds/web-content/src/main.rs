@@ -269,6 +269,7 @@ fn drain(session: &mut Session, queue: &mut TaskQueue) {
             Task::Paint => paint_current(session, failed),
         }
     }
+    session.refresh_visit();
 }
 
 /// Republish the active tab. Switching tabs uses this path so scripts stay idle.

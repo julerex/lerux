@@ -417,7 +417,11 @@ fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
     );
     assert!(session.navigate(url("https://host:8443/a.html"), |_| None));
     assert!(session.visit(1).is_none());
-    assert!(!session.bookmark_current(None));
+    assert!(session.navigate(url("https://host:8443/a.html#mark"), |_| None));
+    assert_eq!(
+        session.visit(1),
+        Some(("https://host:8443/a.html#mark", "scripted"))
+    );
 }
 
 #[test]

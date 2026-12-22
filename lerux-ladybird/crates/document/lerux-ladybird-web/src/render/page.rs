@@ -550,9 +550,10 @@ impl Session {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
+        let before = self.active_ref().url().map(ToString::to_string);
         let ok = self.active_page().navigate_with(url, load, image);
         if ok {
-            self.note_replaced();
+            self.note_navigation(before.as_deref());
             self.active_page().remember();
         }
         ok
@@ -656,8 +657,9 @@ impl Session {
         self.memory.add(&url, &title, folder)
     }
 
-    fn note_replaced(&mut self) {
-        if self.active_ref().replaced {
+    fn note_navigation(&mut self, before: Option<&str>) {
+        let after = self.active_ref().url().map(ToString::to_string);
+        if self.active_ref().replaced || before != after.as_deref() {
             self.note_current();
         }
     }
@@ -730,11 +732,12 @@ impl Session {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
+        let before = self.active_ref().url().map(ToString::to_string);
         let ok = self
             .active_page()
             .navigate_with_scripts(url, load, image, scripts);
         if ok {
-            self.note_replaced();
+            self.note_navigation(before.as_deref());
             self.active_page().remember();
         }
         ok
@@ -775,9 +778,10 @@ impl Session {
         if let Some((href, true)) = blank {
             return self.open_blank(&href, load, image);
         }
+        let before = self.active_ref().url().map(ToString::to_string);
         let ok = self.active_page().activate(load, image);
         if ok {
-            self.note_replaced();
+            self.note_navigation(before.as_deref());
             self.active_page().remember();
         }
         ok

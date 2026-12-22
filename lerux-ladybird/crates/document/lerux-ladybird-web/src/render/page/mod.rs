@@ -746,11 +746,12 @@ impl Session {
         self.downloads.get(index).map(|item| item.url.as_str())
     }
 
-    /// Fetch a failed download again.
+    /// Fetch a failed download again. The body is raw bytes, so a `.bin`
+    /// that is not UTF-8 still records its size.
     pub fn retry_download(
         &mut self,
         index: usize,
-        mut load: impl FnMut(Fetch<'_>) -> Option<String>,
+        mut load: impl FnMut(Fetch<'_>) -> Option<Vec<u8>>,
     ) -> bool {
         let Some((_, _, failed)) = self.download(index) else {
             return false;
@@ -770,7 +771,7 @@ impl Session {
             body: post.as_deref(),
         });
         let failed = body.is_none();
-        let size = body.as_ref().map_or(0, String::len);
+        let size = body.as_ref().map_or(0, Vec::len);
         self.downloads.retry(index, size, failed);
         !failed
     }

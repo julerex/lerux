@@ -481,6 +481,18 @@ fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
 }
 
 #[test]
+fn a_binary_retry_records_bytes_that_are_not_utf8() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.navigate(url("https://host:8443/file.bin"), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 0, true)));
+    assert!(session.retry_download(0, |_| Some(vec![0xff, 0xfe, 0x00, 0x80])));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+}
+
+#[test]
 fn a_download_stays_in_memory_and_a_retry_replaces_a_failure() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {
@@ -489,7 +501,7 @@ fn a_download_stays_in_memory_and_a_retry_replaces_a_failure() {
     assert!(session.navigate(url("https://host:8443/file.bin"), |_| None));
     assert_eq!(session.download(0), Some(("file.bin", 0, true)));
     assert_eq!(session.document().title_text(), "a");
-    assert!(session.retry_download(0, |_| Some("abcd".into())));
+    assert!(session.retry_download(0, |_| Some(b"abcd".to_vec())));
     assert_eq!(session.download(0), Some(("file.bin", 4, false)));
     assert_eq!(session.download_count(), 1);
 }
@@ -530,7 +542,7 @@ fn a_failed_post_download_retries_with_the_same_body() {
     assert_eq!(session.download(0), Some(("file.bin", 0, true)));
     assert!(session.retry_download(0, |next| {
         assert_eq!(next.body, Some("q=x"));
-        Some("abcd".into())
+        Some(b"abcd".to_vec())
     }));
     assert_eq!(session.download(0), Some(("file.bin", 4, false)));
 }
@@ -563,6 +575,22 @@ fn a_click_on_an_image_download_link_records_the_file() {
     assert!(session.pointer(10, 10, false, |_| Some("abcd".into()), |_| None));
     let (target, body) = session.download_ask().expect("download");
     assert!(body.is_none());
+    assert!(session.take_download_post(&target, None, Some(b"abcd")));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_click_on_block_download_link_text_records_the_file() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: block }</style><title>pic</title></head><body><a href=\"/file.bin\">save</a></body></html>".into())
+    }));
+    assert!(!session.pointer(10, 10, true, |_| None, |_| None));
+    assert!(session.pointer(10, 10, false, |_| Some("abcd".into()), |_| None));
+    let (target, body) = session.download_ask().expect("download");
+    assert!(body.is_none());
+    assert_eq!(target.path(), "/file.bin");
     assert!(session.take_download_post(&target, None, Some(b"abcd")));
     assert_eq!(session.download(0), Some(("file.bin", 4, false)));
     assert_eq!(session.document().title_text(), "pic");

@@ -57,6 +57,15 @@ pub const CMD_POINTER: u32 = 3;
 /// Command bytes. A URL or one key.
 pub const CMD_CAP: usize = 128;
 
+/// One suggestion stored on the control page.
+pub const SUGGEST_CAP: usize = 64;
+
+/// Suggestions `web_content` publishes for the omnibox. The popup shows six.
+pub const SUGGEST_SLOTS: usize = 12;
+
+/// Rows in the omnibox popup.
+pub const POPUP_ROWS: usize = 6;
+
 const _: () = assert!(CONTROL_REGION_SIZE == 0x1000);
 const _: () = assert!(CONTROL_VADDR + 0x1000 == BITMAP_VADDR);
 
@@ -84,12 +93,26 @@ pub struct ControlPage {
     pub tab_label_len: [u8; 4],
     /// Short titles painted on the tab strip.
     pub tab_labels: [[u8; 12]; 4],
+    /// How many suggestion slots are filled.
+    pub suggest_n: u32,
+    /// Length of each suggestion.
+    pub suggest_len: [u8; SUGGEST_SLOTS],
+    /// Recent visit and bookmark URLs, newest visit first.
+    pub suggest: [[u8; SUGGEST_CAP]; SUGGEST_SLOTS],
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
 const _: () = assert!(align_of::<ControlPage>() <= 8);
 const _: () = assert!(
-    size_of::<ControlPage>() == size_of::<[u32; 8]>() + TITLE_CAP + 2 * CMD_CAP + 4 + 12 * 4
+    size_of::<ControlPage>()
+        == size_of::<[u32; 8]>()
+            + TITLE_CAP
+            + 2 * CMD_CAP
+            + 4
+            + 12 * 4
+            + 4
+            + SUGGEST_SLOTS
+            + SUGGEST_CAP * SUGGEST_SLOTS
 );
 
 /// A zeroed control page. Padding stays zero.
@@ -226,4 +249,215 @@ impl ControlPage {
         let len = len.min(TITLE_CAP);
         &self.title[..len]
     }
+
+    /// Replace the suggestion list. Extra rows are dropped.
+    pub fn set_suggestions(&mut self, rows: &[&[u8]]) {
+        let n = rows.len().min(SUGGEST_SLOTS);
+        self.suggest_n = u32::try_from(n).unwrap_or(0);
+        self.suggest_len = [0; SUGGEST_SLOTS];
+        for (index, row) in rows.iter().take(n).enumerate() {
+            let take = row.len().min(SUGGEST_CAP);
+            self.suggest[index][..take].copy_from_slice(&row[..take]);
+            self.suggest_len[index] = u8::try_from(take).unwrap_or(0);
+        }
+    }
+
+    /// One published suggestion.
+    #[must_use]
+    pub fn suggestion(&self, index: usize) -> &[u8] {
+        let Some(len) = self.suggest_len.get(index) else {
+            return b"";
+        };
+        if index >= usize::try_from(self.suggest_n).unwrap_or(0) {
+            return b"";
+        }
+        let n = usize::from(*len).min(SUGGEST_CAP);
+        &self.suggest[index][..n]
+    }
+}
+
+/// The address field's query, separate from the text it is showing.
+///
+/// A row pick changes the shown text. Escape puts the typed query back.
+/// Enter commits whatever is showing. At most [`POPUP_ROWS`] rows match.
+pub struct Omnibox {
+    typed: [u8; CMD_CAP],
+    typed_len: usize,
+    shown: [u8; CMD_CAP],
+    shown_len: usize,
+    rows: [[u8; SUGGEST_CAP]; POPUP_ROWS],
+    row_len: [usize; POPUP_ROWS],
+    row_count: usize,
+    pick: Option<usize>,
+}
+
+impl Omnibox {
+    #[expect(
+        clippy::new_without_default,
+        reason = "Default would be a second constructor for the same field"
+    )]
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            typed: [0; CMD_CAP],
+            typed_len: 0,
+            shown: [0; CMD_CAP],
+            shown_len: 0,
+            rows: [[0; SUGGEST_CAP]; POPUP_ROWS],
+            row_len: [0; POPUP_ROWS],
+            row_count: 0,
+            pick: None,
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Replace both the query and the shown text, and close the popup.
+    pub fn set_text(&mut self, text: &[u8]) {
+        self.clear();
+        copy_cap(&mut self.typed, &mut self.typed_len, text);
+        self.copy_shown_from_typed();
+    }
+
+    #[must_use]
+    pub fn shown(&self) -> &[u8] {
+        &self.shown[..self.shown_len]
+    }
+
+    #[must_use]
+    pub fn row_count(&self) -> usize {
+        self.row_count
+    }
+
+    #[must_use]
+    pub const fn pick(&self) -> Option<usize> {
+        self.pick
+    }
+
+    #[must_use]
+    pub fn row(&self, index: usize) -> &[u8] {
+        let Some(len) = self.row_len.get(index) else {
+            return b"";
+        };
+        if index >= self.row_count {
+            return b"";
+        }
+        &self.rows[index][..*len]
+    }
+
+    pub fn push(&mut self, byte: u8, candidates: &[&[u8]]) {
+        if self.typed_len >= CMD_CAP {
+            return;
+        }
+        self.pick = None;
+        self.typed[self.typed_len] = byte;
+        self.typed_len += 1;
+        self.copy_shown_from_typed();
+        self.refill(candidates);
+    }
+
+    pub fn backspace(&mut self, candidates: &[&[u8]]) {
+        if self.typed_len == 0 {
+            return;
+        }
+        self.pick = None;
+        self.typed_len -= 1;
+        self.copy_shown_from_typed();
+        self.refill(candidates);
+    }
+
+    /// Close the popup and show the typed query again.
+    pub fn escape(&mut self) {
+        self.pick = None;
+        self.row_count = 0;
+        self.copy_shown_from_typed();
+    }
+
+    /// Move the highlighted row. The shown text becomes that row.
+    pub fn move_pick(&mut self, delta: isize) {
+        if self.row_count == 0 {
+            return;
+        }
+        let current = self
+            .pick
+            .map_or(-1, |index| isize::try_from(index).unwrap_or(-1));
+        let mut next = current + delta;
+        let last = isize::try_from(self.row_count).unwrap_or(1) - 1;
+        if next < 0 {
+            next = last;
+        }
+        if next > last {
+            next = 0;
+        }
+        let Some(index) = usize::try_from(next).ok() else {
+            return;
+        };
+        self.pick = Some(index);
+        let n = self.row_len[index].min(CMD_CAP);
+        self.shown[..n].copy_from_slice(&self.rows[index][..n]);
+        self.shown_len = n;
+    }
+
+    fn copy_shown_from_typed(&mut self) {
+        let n = self.typed_len;
+        self.shown[..n].copy_from_slice(&self.typed[..n]);
+        self.shown_len = n;
+    }
+
+    fn refill(&mut self, candidates: &[&[u8]]) {
+        self.row_count = 0;
+        self.row_len = [0; POPUP_ROWS];
+        let query = &self.typed[..self.typed_len];
+        if query.is_empty() {
+            return;
+        }
+        for candidate in candidates {
+            if self.row_count >= POPUP_ROWS {
+                break;
+            }
+            if !contains_ascii(candidate, query) {
+                continue;
+            }
+            let index = self.row_count;
+            let n = candidate.len().min(SUGGEST_CAP);
+            self.rows[index][..n].copy_from_slice(&candidate[..n]);
+            self.row_len[index] = n;
+            self.row_count += 1;
+        }
+    }
+}
+
+fn copy_cap(dest: &mut [u8; CMD_CAP], len: &mut usize, text: &[u8]) {
+    let n = text.len().min(CMD_CAP);
+    dest[..n].copy_from_slice(&text[..n]);
+    *len = n;
+}
+
+fn contains_ascii(hay: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return false;
+    }
+    hay.windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+/// Bytes Enter should load. A name without a scheme becomes `https`.
+#[must_use]
+pub fn commit_target(visible: &[u8], out: &mut [u8]) -> usize {
+    if visible.is_empty() || out.is_empty() {
+        return 0;
+    }
+    if visible.windows(3).any(|part| part == b"://") {
+        let n = visible.len().min(out.len());
+        out[..n].copy_from_slice(&visible[..n]);
+        return n;
+    }
+    let prefix = b"https://";
+    let n = prefix.len().min(out.len());
+    out[..n].copy_from_slice(&prefix[..n]);
+    let rest = out.len().saturating_sub(n).min(visible.len());
+    out[n..n + rest].copy_from_slice(&visible[..rest]);
+    n + rest
 }

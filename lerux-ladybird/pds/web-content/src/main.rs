@@ -374,6 +374,13 @@ fn publish(session: &Session, failed: bool) {
         lens[packed] = n;
         packed += 1;
     }
+    let mut suggest = [[0u8; 64]; 12];
+    let mut suggest_len = [0usize; 12];
+    let suggest_n = fill_suggestions(session, &mut suggest, &mut suggest_len);
+    let mut suggest_rows: [&[u8]; 12] = [b""; 12];
+    for index in 0..suggest_n {
+        suggest_rows[index] = &suggest[index][..suggest_len[index]];
+    }
     let page = control_page();
     page.set_title(title.as_bytes());
     page.set_script_error(failed);
@@ -383,10 +390,42 @@ fn publish(session: &Session, failed: bool) {
     for index in 0..4 {
         page.set_tab_label(index, &labels[index][..lens[index]]);
     }
+    page.set_suggestions(&suggest_rows[..suggest_n]);
     page.bump_paint();
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;
     Channel::new(PAINT_CH).notify();
+}
+
+fn fill_suggestions(session: &Session, buf: &mut [[u8; 64]; 12], lens: &mut [usize; 12]) -> usize {
+    let mut n = 0;
+    let mut keep = |url: &str| {
+        if n >= 12 || url.is_empty() {
+            return;
+        }
+        let bytes = url.as_bytes();
+        for prev in 0..n {
+            if lens[prev] == bytes.len() && buf[prev][..bytes.len()] == *bytes {
+                return;
+            }
+        }
+        let take = bytes.len().min(64);
+        buf[n][..take].copy_from_slice(&bytes[..take]);
+        lens[n] = take;
+        n += 1;
+    };
+    for index in (0..session.visit_count()).rev() {
+        if let Some((url, _)) = session.visit(index) {
+            keep(url);
+        }
+    }
+    for index in 0..32 {
+        let Some((url, _, _)) = session.bookmark(index) else {
+            break;
+        };
+        keep(url);
+    }
+    n
 }
 
 fn shared_bitmap() -> &'static mut [u8] {

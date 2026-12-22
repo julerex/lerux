@@ -426,6 +426,14 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Status note:** Both lists live in the web content session for this boot. Nothing is written to a disk. Each list holds 32 entries.
 
+## Milestone 25 — Omnibox
+
+**Ladybird:** the address field. The typed query stays separate from the text on screen. Escape restores the query. Enter commits the visible text immediately. The popup shows at most six rows from history and bookmarks.
+
+**Exit:** A host test picks a row, escapes back to the query, and commits that query as `https`. A picked row is committed as itself. A seventh match is not a row.
+
+**Status note:** `Ctrl+N` is serial byte `0x0e` and `Ctrl+P` is `0x10`. They move the highlight. There are no remote suggestions. The control page publishes twelve recent URLs, and the popup filters those. A name without `://` is loaded as `https`.
+
 ## Out of scope
 
 Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

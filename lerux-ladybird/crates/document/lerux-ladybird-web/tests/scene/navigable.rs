@@ -495,6 +495,25 @@ fn a_download_stays_in_memory_and_a_retry_replaces_a_failure() {
 }
 
 #[test]
+fn a_form_download_keeps_the_submitted_fields() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/form.html"), |_| {
+        Some("<title>form</title><form action=\"/file.bin\"><input name=q value=x><input type=submit></form>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert_eq!(next.path(), "/file.bin");
+            assert_eq!(next.query(), Some("q=x"));
+            Some("abcd".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "form");
+}
+
+#[test]
 fn back_and_forward_walk_one_tab_history() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {

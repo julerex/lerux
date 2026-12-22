@@ -1262,9 +1262,9 @@ pub fn paint_chrome(
         paint_nav(&mut bitmap, strip, tabs);
         let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
         let mut cursor = 112;
-        let limit = if tabs.downloads > 0 { 288 } else { width - 8 };
+        let limit = if tabs.downloads > 0 { 292 } else { width - 8 };
         for &byte in address {
-            if cursor > limit {
+            if cursor + crate::font::GLYPH_WIDTH > limit {
                 break;
             }
             if let Some(mark) = crate::font::glyph(byte as char) {

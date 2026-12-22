@@ -576,15 +576,20 @@ impl Session {
         ok
     }
 
-    fn take_download(
+    fn take_download(&mut self, url: &Url, load: impl FnMut(Fetch<'_>) -> Option<String>) -> bool {
+        self.take_download_body(url, None, load)
+    }
+
+    fn take_download_body(
         &mut self,
         url: &Url,
+        body: Option<&str>,
         mut load: impl FnMut(Fetch<'_>) -> Option<String>,
     ) -> bool {
-        let body = load(Fetch { url, body: None });
+        let got = load(Fetch { url, body });
         let name = url.path().rsplit('/').next().unwrap_or("file");
-        let failed = body.is_none();
-        let size = body.as_ref().map_or(0, String::len);
+        let failed = got.is_none();
+        let size = got.as_ref().map_or(0, String::len);
         self.downloads.record(name, &url.to_string(), size, failed);
         true
     }
@@ -601,18 +606,35 @@ impl Session {
     /// Download URL for the focused link or form, when that target is a download.
     #[must_use]
     pub fn download_target(&self) -> Option<Url> {
+        self.download_ask().map(|(url, _)| url)
+    }
+
+    /// Download URL and optional POST body for the focused link or form.
+    ///
+    /// A GET form puts named fields in the query. A POST form keeps those
+    /// fields in the body. Ordinary content inside a form is not a download.
+    #[must_use]
+    pub fn download_ask(&self) -> Option<(Url, Option<String>)> {
         let page = self.active_ref();
         let index = page.focus?;
         let base = page.url()?;
         if let Some(href) = page.link_href(index) {
             let url = Url::parse(&href, Some(base)).ok()?;
-            return super::downloads::is_download(url.path()).then_some(url);
+            return super::downloads::is_download(url.path()).then_some((url, None));
         }
         let element = element_by_index(page.document.children(), index)?;
+        if !is_submittable(&element) {
+            return None;
+        }
         let form = enclosing_form(&element)?;
+        let fields = form_query(&form);
         let action = form.action().unwrap_or("");
-        let url = Url::parse(action, Some(base)).ok()?;
-        super::downloads::is_download(url.path()).then_some(url)
+        if form_is_post(&form) {
+            let url = Url::parse(action, Some(base)).ok()?;
+            return super::downloads::is_download(url.path()).then_some((url, Some(fields)));
+        }
+        let url = form_target(base, action, &fields)?;
+        super::downloads::is_download(url.path()).then_some((url, None))
     }
 
     #[must_use]
@@ -915,8 +937,8 @@ impl Session {
                 Some((href, new_tab))
             })
         };
-        if let Some(url) = self.download_target() {
-            return self.take_download(&url, load);
+        if let Some((url, body)) = self.download_ask() {
+            return self.take_download_body(&url, body.as_deref(), load);
         }
         if let Some((href, true)) = blank {
             return self.open_blank(&href, load, image);

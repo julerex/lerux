@@ -1,7 +1,7 @@
 use lerux_ladybird_gfx::{
     bar_closed, control_page_zeroed, paint_chrome, popup_closed, Bitmap, Color, TabPaint,
-    ADDRESS_ROWS, BAR_PX, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT,
-    STRIP, TAB_STRIP_PX, TOOLBAR, TOOLBAR_PX,
+    ADDRESS_ROWS, BAR_PX, CHROME_TEXT, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SCANOUT_BYTES,
+    SCANOUT_HEIGHT, STRIP, TAB_STRIP_PX, TOOLBAR, TOOLBAR_PX,
 };
 
 #[test]
@@ -158,4 +158,32 @@ fn find_counts_clamp_instead_of_wrapping() {
     assert_eq!(page.find & 1, 1);
     assert_eq!((page.find >> 8) & 0xff, 255);
     assert_eq!((page.find >> 16) & 0xff, 255);
+}
+
+#[test]
+fn a_long_address_stops_before_the_download_button() {
+    let page = vec![0xff; FRAME_BYTES];
+    let mut scanout = vec![0; SCANOUT_BYTES];
+    let tabs = TabPaint {
+        count: 1,
+        active: 0,
+        titles: [b"lerux", b"", b"", b""],
+        can_back: false,
+        can_forward: false,
+        menu: 0,
+        find: 0,
+        downloads: 1,
+    };
+    let address = [b'a'; 40];
+    assert!(paint_chrome(
+        &mut scanout,
+        &page,
+        &address,
+        &tabs,
+        &popup_closed(),
+        &bar_closed()
+    ));
+    let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");
+    assert_eq!(view.pixel(300, 49), Some(CHROME_TEXT));
+    assert_ne!(view.pixel(288, 49), Some(CHROME_TEXT));
 }

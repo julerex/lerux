@@ -322,10 +322,10 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, byt
 }
 
 fn take_focused_download(session: &mut Session) -> bool {
-    let Some(url) = session.download_target() else {
+    let Some((url, body)) = session.download_ask() else {
         return false;
     };
-    let bytes = fetch_bytes(&url, None);
+    let bytes = fetch_bytes(&url, body.as_deref());
     session.take_download_bytes(&url, bytes.as_deref());
     true
 }

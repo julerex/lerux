@@ -458,6 +458,14 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Status note:** `0x06` opens the bar. `0x0e` and `0x10` move. `0x03` toggles case. The search is a byte search of the visible text. The page does not scroll to the match. The count on the bar is one digit.
 
+## Milestone 29 — Downloads
+
+**Ladybird:** the downloads button and panel. A response that is a download stays in memory. The list shows the name, the received size, and whether it failed. Retry fetches it again.
+
+**Exit:** A host test records a failed `.bin` download, leaves the document in place, and retries it to a size of 4.
+
+**Status note:** Paths ending in `.bin`, `.zip`, or `.pdf` are downloads. The button is painted only while the list is non-empty. There is no disk and no file to open. The list holds eight entries and is forgotten at the next boot.
+
 ## Out of scope
 
 Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

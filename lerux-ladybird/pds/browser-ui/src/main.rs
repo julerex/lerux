@@ -373,6 +373,7 @@ fn tab_view<'a>(
         can_back,
         can_forward,
         menu: menu_bits(),
+        downloads: control_page().downloads,
         titles: [
             &titles[0][..lens[0]],
             &titles[1][..lens[1]],

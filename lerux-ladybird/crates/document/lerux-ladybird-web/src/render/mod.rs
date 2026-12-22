@@ -1,3 +1,4 @@
+pub(crate) mod downloads;
 pub(crate) mod layout;
 pub(crate) mod page;
 pub(crate) mod painting;

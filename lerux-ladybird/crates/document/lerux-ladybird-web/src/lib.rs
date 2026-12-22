@@ -15,12 +15,13 @@ mod css;
 mod render;
 mod style;
 
-pub(crate) use render::{find, layout, page, painting, script};
+pub(crate) use render::{downloads, find, layout, page, painting, script};
 
 pub use css::{
     Combinator, CompoundSelector, Declaration, ParseError, Property, Selector, SimpleSelector,
     StyleRule, StyleSheet, Value,
 };
+pub use downloads::{is_download, Downloads};
 pub use find::{painted_text, visible_text, visible_text_with, FindBar};
 pub use layout::{AnonymousBox, BlockBox, LayoutBox, LayoutTree, LineBox};
 pub use page::{Fetch, Page, Raster, Session, TAB_CAP};

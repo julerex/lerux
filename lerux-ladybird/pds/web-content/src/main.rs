@@ -500,6 +500,7 @@ fn publish(session: &Session, failed: bool) {
     page.set_tabs(tabs, active);
     page.set_nav(session.can_back(), session.can_forward());
     write_bar(page, session);
+    page.downloads = u32::try_from(session.download_count()).unwrap_or(0);
     for index in 0..4 {
         page.set_tab_label(index, &labels[index][..lens[index]]);
     }

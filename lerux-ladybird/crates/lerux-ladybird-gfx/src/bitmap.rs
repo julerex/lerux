@@ -1189,6 +1189,8 @@ pub struct TabPaint<'a> {
     pub menu: u32,
     /// Find bar. Bit 0 is open. Bits 8-15 are the match index. Bits 16-23 are the count.
     pub find: u32,
+    /// Downloads kept in memory. The button is painted only when this is non-zero.
+    pub downloads: u32,
 }
 
 /// Rows of the omnibox popup, painted over the top of the page.
@@ -1258,6 +1260,10 @@ pub fn paint_chrome(
         bitmap.fill_rect(Rect::new(0, strip, width, toolbar), TOOLBAR);
         paint_tabs(&mut bitmap, width, tabs);
         paint_nav(&mut bitmap, strip, tabs);
+        if tabs.downloads > 0 {
+            bitmap.fill_rect(Rect::new(292, strip + 6, 20, 28), TOOLBAR);
+            bitmap.set_pixel(300, strip + 18, CHROME_TEXT);
+        }
         let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
         let mut cursor = 112;
         for &byte in address {

@@ -460,6 +460,7 @@ pub struct Session {
     memory: super::stores::Memory,
     /// Folder whose children the bookmarks bar is listing.
     open_folder: Option<String>,
+    downloads: super::downloads::Downloads,
 }
 
 impl Session {
@@ -475,6 +476,7 @@ impl Session {
             active: 0,
             memory: super::stores::Memory::new(),
             open_folder: None,
+            downloads: super::downloads::Downloads::new(),
         }
     }
 
@@ -562,6 +564,9 @@ impl Session {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
+        if super::downloads::is_download(url.path()) {
+            return self.take_download(&url, load);
+        }
         let before = self.active_ref().url().map(ToString::to_string);
         let ok = self.active_page().navigate_with(url, load, image);
         if ok {
@@ -569,6 +574,60 @@ impl Session {
             self.active_page().remember();
         }
         ok
+    }
+
+    fn take_download(
+        &mut self,
+        url: &Url,
+        mut load: impl FnMut(Fetch<'_>) -> Option<String>,
+    ) -> bool {
+        let body = load(Fetch { url, body: None });
+        let name = url.path().rsplit('/').next().unwrap_or("file");
+        let failed = body.is_none();
+        let size = body.as_ref().map_or(0, String::len);
+        self.downloads.record(name, size, failed);
+        !failed
+    }
+
+    #[must_use]
+    pub fn download_count(&self) -> usize {
+        self.downloads.len()
+    }
+
+    /// Name, received size, and whether the download failed.
+    #[must_use]
+    pub fn download(&self, index: usize) -> Option<(&str, usize, bool)> {
+        self.downloads
+            .get(index)
+            .map(|item| (item.name.as_str(), item.size, item.failed))
+    }
+
+    /// Fetch a failed download again.
+    pub fn retry_download(
+        &mut self,
+        index: usize,
+        mut load: impl FnMut(Fetch<'_>) -> Option<String>,
+    ) -> bool {
+        let Some((name, _, failed)) = self.download(index) else {
+            return false;
+        };
+        if !failed {
+            return false;
+        }
+        let Some(base) = self.active_ref().url().cloned() else {
+            return false;
+        };
+        let Ok(url) = Url::parse(name, Some(&base)) else {
+            return false;
+        };
+        let body = load(Fetch {
+            url: &url,
+            body: None,
+        });
+        let failed = body.is_none();
+        let size = body.as_ref().map_or(0, String::len);
+        self.downloads.retry(index, size, failed);
+        !failed
     }
 
     /// Step back one history entry and load it. False at the start of the list.
@@ -778,6 +837,9 @@ impl Session {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
+        if super::downloads::is_download(url.path()) {
+            return self.take_download(&url, load);
+        }
         let before = self.active_ref().url().map(ToString::to_string);
         let ok = self
             .active_page()

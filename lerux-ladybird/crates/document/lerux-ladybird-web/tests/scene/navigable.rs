@@ -481,6 +481,20 @@ fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
 }
 
 #[test]
+fn a_download_stays_in_memory_and_a_retry_replaces_a_failure() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(!session.navigate(url("https://host:8443/file.bin"), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 0, true)));
+    assert_eq!(session.document().title_text(), "a");
+    assert!(session.retry_download(0, |_| Some("abcd".into())));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.download_count(), 1);
+}
+
+#[test]
 fn back_and_forward_walk_one_tab_history() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {

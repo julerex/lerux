@@ -394,6 +394,14 @@ Out of scope: structured clone, shared memory, and a worker that fetches.
 
 Out of scope: the Ethernet driver, programming the Intel display engine, and a metal boot.
 
+## Milestone 21 — Chrome band
+
+**Ladybird:** the Quiet window in `Documentation/UI/QuietDesign.md`. The tab strip is 35 pixels and the toolbar is 40. The page sits under that band.
+
+**Exit:** A host test paints the band and checks that page pixel 0 is the first document pixel, at y=75. `just test-ladybird` still prints `title lerux` and `pixel 000000ff`.
+
+**Status note:** The scanout is 320 by 139. The graphics client mapping is `0x2_C000` so the `0x2_B700` bitmap is page-rounded. `browser_ui` paints the same band into the Z97 firmware framebuffer. The tab strip and toolbar are empty of buttons. The address text is drawn in the toolbar. The page bitmap stays 320 by 64.
+
 ## Out of scope
 
-Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file.
+Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

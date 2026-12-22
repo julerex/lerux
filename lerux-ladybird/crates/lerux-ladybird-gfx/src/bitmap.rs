@@ -26,14 +26,20 @@ pub const FRAME_HEIGHT: u32 = 64;
 /// Byte length of the shared bitmap region. Stride is `FRAME_WIDTH * 4`.
 pub const FRAME_BYTES: usize = 320 * 64 * 4;
 
-/// Address line above the page. Sixteen rows, the scanout minimum.
-pub const ADDRESS_ROWS: u32 = 16;
+/// Tab strip height from Ladybird's Quiet chrome. Pixels, not glyph rows.
+pub const TAB_STRIP_PX: u32 = 35;
 
-/// Page height plus the address line.
+/// Toolbar height from Ladybird's Quiet chrome.
+pub const TOOLBAR_PX: u32 = 40;
+
+/// Chrome above the page: the tab strip, then the toolbar.
+pub const ADDRESS_ROWS: u32 = TAB_STRIP_PX + TOOLBAR_PX;
+
+/// Page height plus the chrome band.
 pub const SCANOUT_HEIGHT: u32 = FRAME_HEIGHT + ADDRESS_ROWS;
 
-/// Bytes of the address line. `320 * 16 * 4`.
-pub const ADDRESS_BYTES: usize = 320 * 16 * 4;
+/// Bytes of the chrome band. `320 * 75 * 4`.
+pub const ADDRESS_BYTES: usize = 320 * 75 * 4;
 
 /// Graphics client buffer for the page and the address line.
 pub const SCANOUT_BYTES: usize = FRAME_BYTES + ADDRESS_BYTES;
@@ -988,7 +994,7 @@ impl Color {
 
 const _: () = assert!(FRAME_BYTES == 320 * 64 * 4);
 const _: () = assert!(FRAME_BYTES.is_multiple_of(0x1000));
-const _: () = assert!(SCANOUT_BYTES == 0x1_9000);
+const _: () = assert!(SCANOUT_BYTES == 0x2_B700);
 const _: () = assert!(SCANOUT_BYTES == FRAME_BYTES + ADDRESS_BYTES);
 
 /// A rectangle in pixel coordinates. A non-positive size covers nothing.
@@ -1137,4 +1143,73 @@ fn visible_range(origin: i32, length: i32, limit: u32) -> Option<(i32, i32)> {
     let start = i32::try_from(start).ok()?;
     let end = i32::try_from(end).ok()?;
     Some((start, end))
+}
+
+/// Tab strip fill. Quiet token `strip`, light `#DCDCE0`.
+pub const STRIP: Color = Color {
+    b: 0xE0,
+    g: 0xDC,
+    r: 0xDC,
+    a: 0xFF,
+};
+
+/// Toolbar fill. Quiet token `toolbar`, light `#FFFFFF`.
+pub const TOOLBAR: Color = Color {
+    b: 0xFF,
+    g: 0xFF,
+    r: 0xFF,
+    a: 0xFF,
+};
+
+/// Address text. Quiet token `text`, light `#1D1D1F`.
+pub const CHROME_TEXT: Color = Color {
+    b: 0x1F,
+    g: 0x1D,
+    r: 0x1D,
+    a: 0xFF,
+};
+
+/// Paint the empty chrome band and copy `page` beneath it.
+///
+/// `address` is drawn in the toolbar. Missing glyphs are skipped. Returns
+/// false when `scanout` cannot hold the band plus the page.
+pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8]) -> bool {
+    {
+        let Some(mut bitmap) = Bitmap::new(scanout, FRAME_WIDTH, FRAME_HEIGHT + ADDRESS_ROWS)
+        else {
+            return false;
+        };
+        let width = i32::try_from(FRAME_WIDTH).unwrap_or(0);
+        let strip = i32::try_from(TAB_STRIP_PX).unwrap_or(0);
+        let toolbar = i32::try_from(TOOLBAR_PX).unwrap_or(0);
+        bitmap.fill_rect(Rect::new(0, 0, width, strip), STRIP);
+        bitmap.fill_rect(Rect::new(0, strip, width, toolbar), TOOLBAR);
+        let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
+        let mut cursor = 8;
+        for &byte in address {
+            if let Some(mark) = crate::font::glyph(byte as char) {
+                mark.paint(&mut bitmap, cursor, text_y, CHROME_TEXT);
+            }
+            cursor += crate::font::GLYPH_WIDTH;
+            if cursor > width - 8 {
+                break;
+            }
+        }
+    }
+    copy_page(scanout, page)
+}
+
+fn copy_page(dest: &mut [u8], page: &[u8]) -> bool {
+    let Some(src) = page.get(..FRAME_BYTES) else {
+        return false;
+    };
+    let stride = usize::try_from(FRAME_WIDTH).unwrap_or(0).saturating_mul(4);
+    let chrome = usize::try_from(ADDRESS_ROWS)
+        .unwrap_or(0)
+        .saturating_mul(stride);
+    let Some(slot) = dest.get_mut(chrome..chrome + FRAME_BYTES) else {
+        return false;
+    };
+    slot.copy_from_slice(src);
+    true
 }

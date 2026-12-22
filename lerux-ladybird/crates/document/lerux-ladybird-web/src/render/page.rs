@@ -437,6 +437,12 @@ impl Session {
             .map_or("", |page| page.document().title_text())
     }
 
+    /// Whether tab `index` still holds a document. A closed tab leaves a hole.
+    #[must_use]
+    pub fn tab_live(&self, index: usize) -> bool {
+        self.tabs.get(index).is_some_and(Option::is_some)
+    }
+
     /// Open an empty tab and show it. False when every slot is held.
     pub fn open_tab(&mut self) -> bool {
         let Some(slot) = self.free_slot() else {

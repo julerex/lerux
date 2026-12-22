@@ -467,7 +467,7 @@ fn adopt_location() {
         (buf, n)
     };
     let line = address_line();
-    if line.focused || stored.1 == 0 {
+    if line.focused {
         return;
     }
     line.bytes[..stored.1].copy_from_slice(&stored.0[..stored.1]);

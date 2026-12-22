@@ -329,14 +329,22 @@ fn publish(session: &Session, failed: bool) {
     let title = session.document().title_text();
     let location = session.url().map(ToString::to_string).unwrap_or_default();
     let tabs = session.tab_count();
-    let active = session.tab_active();
+    let mut active = 0;
     let mut labels = [[0u8; 12]; 4];
     let mut lens = [0usize; 4];
+    let mut packed = 0usize;
     for index in 0..4 {
+        if !session.tab_live(index) {
+            continue;
+        }
+        if index == usize::try_from(session.tab_active()).unwrap_or(0) {
+            active = u32::try_from(packed).unwrap_or(0);
+        }
         let text = session.tab_title(index).as_bytes();
-        let n = text.len().min(labels[index].len());
-        labels[index][..n].copy_from_slice(&text[..n]);
-        lens[index] = n;
+        let n = text.len().min(labels[packed].len());
+        labels[packed][..n].copy_from_slice(&text[..n]);
+        lens[packed] = n;
+        packed += 1;
     }
     let page = control_page();
     page.set_title(title.as_bytes());

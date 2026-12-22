@@ -148,6 +148,7 @@ fn on_navigate(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
         return;
     };
     if prepare(session, text) {
+        control_page().nav_err = 0;
         queue.enqueue_paint();
         drain(session, queue);
     } else {
@@ -395,7 +396,6 @@ fn publish(session: &Session, failed: bool) {
         page.set_tab_label(index, &labels[index][..lens[index]]);
     }
     page.set_suggestions(&suggest_rows[..suggest_n]);
-    page.nav_err = 0;
     page.bump_paint();
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;

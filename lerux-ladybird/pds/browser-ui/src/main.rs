@@ -418,6 +418,7 @@ fn suggestion_list() -> (
     [usize; SUGGEST_SLOTS],
     usize,
 ) {
+    fence(Ordering::Acquire);
     let page = control_page();
     let mut bytes = [[0u8; SUGGEST_CAP]; SUGGEST_SLOTS];
     let mut lens = [0usize; SUGGEST_SLOTS];

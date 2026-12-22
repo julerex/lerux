@@ -21,6 +21,7 @@ Log ring capacity is 48 lines; `dmesg` returns the last 6 matching lines. Serial
 |---------|---------|
 | `just test` / `lerux test` | Smoke; always writes `build/smoke-logs/<board>.serial.log` |
 | `lerux diagnose <log>` | Summarize faults, watchdog, errors from a capture |
+| `lerux line-hist` | Histogram of repository files by line count |
 | `just diagnose` | Same, default workstation smoke log path |
 | `just bench` / `just bench-check` | Microbenches; `--check` enforces thresholds |
 

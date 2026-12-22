@@ -1273,11 +1273,7 @@ pub fn paint_chrome(
             cursor += crate::font::GLYPH_WIDTH;
         }
         if tabs.downloads > 0 {
-            bitmap.fill_rect(Rect::new(292, strip + 6, 20, 28), STRIP);
-            bitmap.set_pixel(300, strip + 14, CHROME_TEXT);
-            bitmap.set_pixel(300, strip + 18, CHROME_TEXT);
-            bitmap.set_pixel(298, strip + 20, CHROME_TEXT);
-            bitmap.set_pixel(302, strip + 20, CHROME_TEXT);
+            paint_downloads(&mut bitmap, strip);
         }
         if tabs.find & 1 != 0 {
             paint_find(&mut bitmap, tabs.find);
@@ -1396,6 +1392,14 @@ fn paint_reload(bitmap: &mut Bitmap<'_>, x: i32, y: i32) {
     for row in 8..19 {
         bitmap.set_pixel(x + 16, y + row - 8, CHROME_TEXT);
     }
+}
+
+fn paint_downloads(bitmap: &mut Bitmap<'_>, strip: i32) {
+    bitmap.fill_rect(Rect::new(292, strip + 6, 20, 28), STRIP);
+    bitmap.set_pixel(300, strip + 14, CHROME_TEXT);
+    bitmap.set_pixel(300, strip + 18, CHROME_TEXT);
+    bitmap.set_pixel(298, strip + 20, CHROME_TEXT);
+    bitmap.set_pixel(302, strip + 20, CHROME_TEXT);
 }
 
 fn paint_find(bitmap: &mut Bitmap<'_>, find: u32) {

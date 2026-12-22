@@ -581,6 +581,29 @@ fn a_block_download_link_keeps_visible_text_when_its_image_is_hidden() {
 }
 
 #[test]
+fn a_flex_download_link_ignores_unpainted_direct_text() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: flex }</style><title>pic</title></head><body><a href=\"/file.bin\">save</a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.download_ask().is_none());
+    assert!(!session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download_count(), 0);
+}
+
+#[test]
+fn a_flex_item_download_link_keeps_its_direct_text() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>.row { display: flex } a { display: flex }</style><title>pic</title></head><body><div class=row><a href=\"/file.bin\">save</a></div></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+}
+
+#[test]
 fn a_block_download_link_with_only_a_hidden_image_does_not_record() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/pic.html"), |_| {

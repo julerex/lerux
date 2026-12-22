@@ -23,7 +23,7 @@ use lerux_ladybird_url::Url;
 
 use crate::{
     layout::{LayoutBox, LayoutTree},
-    Display, StyleSheet, StyledDocument, StyledNode,
+    Display, StyleSheet, StyledDocument, StyledElement, StyledNode,
 };
 
 /// One document fetch.
@@ -450,12 +450,14 @@ impl Page {
     /// Visible text or an image paints a box the text-line hit does not cover.
     ///
     /// A block, flex, or grid anchor does not tag its text with the link index,
-    /// so `hit_is_link` misses that text. `display: none` on the link, an
-    /// ancestor, the text, or the image leaves no box.
+    /// so `hit_is_link` misses that text. Flex and grid layout skip direct text.
+    /// A flex item is laid out by shrink layout, which paints that text.
+    /// `display: none` on the link, an ancestor, the text, or the image leaves
+    /// no box.
     fn link_paints_box(&self, index: usize) -> bool {
         let sheet = author_sheet(&self.document);
         let styled = StyledDocument::new(&self.document, &sheet);
-        displayed_link(styled.children(), index)
+        displayed_link(styled.children(), index, LinkLayout::Flow)
     }
 
     /// The focused link, or the link that contains the focused element.
@@ -468,7 +470,26 @@ impl Page {
     }
 }
 
-fn displayed_link(children: &[StyledNode<'_>], index: usize) -> bool {
+/// How an element lays out its children. A flex item uses flow layout.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum LinkLayout {
+    Flow,
+    Flex,
+    Grid,
+}
+
+fn link_layout(element: &StyledElement<'_>, parent: LinkLayout) -> LinkLayout {
+    if parent == LinkLayout::Flex {
+        return LinkLayout::Flow;
+    }
+    match element.style().display() {
+        Display::Flex => LinkLayout::Flex,
+        Display::Grid => LinkLayout::Grid,
+        Display::None | Display::Block | Display::Inline => LinkLayout::Flow,
+    }
+}
+
+fn displayed_link(children: &[StyledNode<'_>], index: usize, parent: LinkLayout) -> bool {
     children.iter().any(|node| match node {
         StyledNode::Text(_) => false,
         StyledNode::Element(element) => {
@@ -476,19 +497,22 @@ fn displayed_link(children: &[StyledNode<'_>], index: usize) -> bool {
                 return false;
             }
             if element.element().index() == index {
-                return paints_displayed_link(element.children());
+                return paints_displayed_link(element, parent);
             }
-            displayed_link(element.children(), index)
+            displayed_link(element.children(), index, link_layout(element, parent))
         }
     })
 }
 
-fn paints_displayed_link(children: &[StyledNode<'_>]) -> bool {
-    children.iter().any(|node| match node {
-        StyledNode::Text(text) => !text.data().is_empty(),
-        StyledNode::Element(element) => {
-            element.style().display() != Display::None
-                && (element.element().name() == "img" || paints_displayed_link(element.children()))
+fn paints_displayed_link(element: &StyledElement<'_>, parent: LinkLayout) -> bool {
+    if element.element().name() == "img" {
+        return true;
+    }
+    let layout = link_layout(element, parent);
+    element.children().iter().any(|node| match node {
+        StyledNode::Text(text) => layout == LinkLayout::Flow && !text.data().is_empty(),
+        StyledNode::Element(child) => {
+            child.style().display() != Display::None && paints_displayed_link(child, layout)
         }
     })
 }

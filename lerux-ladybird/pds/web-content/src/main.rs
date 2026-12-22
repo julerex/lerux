@@ -245,7 +245,14 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
             return true;
         }
         if let Some(url) = session.pick_bar(index) {
-            load_url(session, queue, &url);
+            // A failed bar load keeps the page on screen. `nav_err` stays for
+            // a failed address load, which focuses the address field.
+            if prepare(session, &url) {
+                queue.enqueue_paint();
+                drain(session, queue);
+            } else {
+                paint_current(session, false);
+            }
         } else {
             paint_current(session, false);
         }

@@ -378,10 +378,14 @@ impl Page {
     }
 }
 
-/// Two top-level navigables. The active one is the page that gets painted.
+/// How many top-level tabs one session can hold.
+pub const TAB_CAP: usize = 4;
+
+/// Top-level tabs. The active one is the page that gets painted.
+///
+/// The first slot stays occupied. A full session refuses another tab.
 pub struct Session {
-    first: Page,
-    second: Option<Page>,
+    tabs: [Option<Page>; TAB_CAP],
     active: usize,
 }
 
@@ -394,8 +398,7 @@ impl Session {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            first: Page::new(),
-            second: None,
+            tabs: [Some(Page::new()), None, None, None],
             active: 0,
         }
     }
@@ -416,20 +419,53 @@ impl Session {
 
     /// How many tabs hold a document. The first tab counts even when it is empty.
     #[must_use]
-    pub const fn tab_count(&self) -> u32 {
-        if self.second.is_some() {
-            2
-        } else {
-            1
-        }
+    pub fn tab_count(&self) -> u32 {
+        u32::try_from(self.tabs.iter().filter(|tab| tab.is_some()).count()).unwrap_or(1)
     }
 
     #[must_use]
-    pub const fn tab_active(&self) -> u32 {
-        if self.active == 0 {
-            0
-        } else {
-            1
+    pub fn tab_active(&self) -> u32 {
+        u32::try_from(self.active).unwrap_or(0)
+    }
+
+    /// Title of tab `index`, or an empty string when that slot is empty.
+    #[must_use]
+    pub fn tab_title(&self, index: usize) -> &str {
+        self.tabs
+            .get(index)
+            .and_then(|slot| slot.as_ref())
+            .map_or("", |page| page.document().title_text())
+    }
+
+    /// Whether tab `index` still holds a document. A closed tab leaves a hole.
+    #[must_use]
+    pub fn tab_live(&self, index: usize) -> bool {
+        self.tabs.get(index).is_some_and(Option::is_some)
+    }
+
+    /// Open an empty tab and show it. False when every slot is held.
+    pub fn open_tab(&mut self) -> bool {
+        let Some(slot) = self.free_slot() else {
+            return false;
+        };
+        self.tabs[slot] = Some(Page::new());
+        self.active = slot;
+        true
+    }
+
+    /// Close the active tab and show a neighbor. The last tab stays.
+    pub fn close_tab(&mut self) -> bool {
+        if self.tab_count() <= 1 {
+            return false;
+        }
+        self.tabs[self.active] = None;
+        let mut index = self.active;
+        loop {
+            index = if index == 0 { TAB_CAP - 1 } else { index - 1 };
+            if self.tabs[index].is_some() {
+                self.active = index;
+                return true;
+            }
         }
     }
 
@@ -502,13 +538,21 @@ impl Session {
         self.active_page().activate(load, image)
     }
 
-    /// Paint the other tab again. Returns false when only one tab exists.
+    /// Paint the next occupied tab. Returns false when only one tab exists.
     pub fn select_other(&mut self) -> bool {
-        if self.second.is_none() {
+        if self.tab_count() <= 1 {
             return false;
         }
-        self.active ^= 1;
-        true
+        let start = self.active;
+        let mut index = (self.active + 1) % TAB_CAP;
+        while index != start {
+            if self.tabs[index].is_some() {
+                self.active = index;
+                return true;
+            }
+            index = (index + 1) % TAB_CAP;
+        }
+        false
     }
 
     pub fn paint(&self, bitmap: &mut Bitmap<'_>) {
@@ -559,9 +603,9 @@ impl Session {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
-        if self.second.is_some() {
+        let Some(slot) = self.free_slot() else {
             return false;
-        }
+        };
         let Some(base) = self.active_ref().url().cloned() else {
             return false;
         };
@@ -572,27 +616,30 @@ impl Session {
         if !page.navigate_with(next, load, image) {
             return false;
         }
-        self.second = Some(page);
-        self.active = 1;
+        self.tabs[slot] = Some(page);
+        self.active = slot;
         true
     }
 
+    fn free_slot(&self) -> Option<usize> {
+        self.tabs.iter().position(Option::is_none)
+    }
+
     fn active_ref(&self) -> &Page {
-        if self.active == 1
-            && let Some(page) = self.second.as_ref()
-        {
-            return page;
-        }
-        &self.first
+        self.tabs
+            .get(self.active)
+            .and_then(|slot| slot.as_ref())
+            .or_else(|| self.tabs.first().and_then(|slot| slot.as_ref()))
+            .expect("the first tab stays")
     }
 
     fn active_page(&mut self) -> &mut Page {
-        if self.active == 1
-            && let Some(page) = self.second.as_mut()
-        {
-            return page;
+        if self.tabs.get(self.active).is_none_or(Option::is_none) {
+            self.active = 0;
         }
-        &mut self.first
+        self.tabs[self.active]
+            .as_mut()
+            .expect("the first tab stays")
     }
 }
 

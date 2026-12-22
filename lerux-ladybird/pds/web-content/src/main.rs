@@ -177,8 +177,22 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     let Some(&byte) = bytes.first() else {
         return;
     };
-    if byte == b']' {
+    // `]` is the smoke's next-tab key. `0x1c` is Ctrl+Tab on a serial line,
+    // `0x14` is Ctrl+T, and `0x17` is Ctrl+W.
+    if byte == b']' || byte == 0x1c {
         if session.select_other() {
+            paint_current(session, false);
+        }
+        return;
+    }
+    if byte == 0x14 {
+        if session.open_tab() {
+            paint_current(session, false);
+        }
+        return;
+    }
+    if byte == 0x17 {
+        if session.close_tab() {
             paint_current(session, false);
         }
         return;
@@ -236,14 +250,7 @@ fn paint_current(session: &mut Session, failed: bool) {
         return;
     };
     session.paint(&mut bitmap);
-    let location = session.url().map(ToString::to_string).unwrap_or_default();
-    publish(
-        session.document().title_text().as_bytes(),
-        failed,
-        location.as_bytes(),
-        session.tab_count(),
-        session.tab_active(),
-    );
+    publish(session, failed);
     microkit_cothread_wait_on_channel(PAINT_CH);
 }
 
@@ -318,12 +325,35 @@ fn load_image(url: &Url) -> Option<Raster> {
     })
 }
 
-fn publish(title: &[u8], failed: bool, location: &[u8], tabs: u32, active: u32) {
+fn publish(session: &Session, failed: bool) {
+    let title = session.document().title_text();
+    let location = session.url().map(ToString::to_string).unwrap_or_default();
+    let tabs = session.tab_count();
+    let mut active = 0;
+    let mut labels = [[0u8; 12]; 4];
+    let mut lens = [0usize; 4];
+    let mut packed = 0usize;
+    for index in 0..4 {
+        if !session.tab_live(index) {
+            continue;
+        }
+        if index == usize::try_from(session.tab_active()).unwrap_or(0) {
+            active = u32::try_from(packed).unwrap_or(0);
+        }
+        let text = session.tab_title(index).as_bytes();
+        let n = text.len().min(labels[packed].len());
+        labels[packed][..n].copy_from_slice(&text[..n]);
+        lens[packed] = n;
+        packed += 1;
+    }
     let page = control_page();
-    page.set_title(title);
+    page.set_title(title.as_bytes());
     page.set_script_error(failed);
-    page.set_location(location);
+    page.set_location(location.as_bytes());
     page.set_tabs(tabs, active);
+    for index in 0..4 {
+        page.set_tab_label(index, &labels[index][..lens[index]]);
+    }
     page.bump_paint();
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;

@@ -419,15 +419,42 @@ fn a_blank_target_opens_the_second_tab_and_select_returns() {
     assert!(session.select_other());
     assert_eq!(session.document().title_text(), "home");
     assert_eq!(session.tab_active(), 0);
+    assert!(session.open_tab());
+    assert!(session.open_tab());
+    assert!(!session.open_tab());
+    assert_eq!(session.tab_count(), 4);
+    while session.document().title_text() != "home" {
+        assert!(session.select_other());
+    }
     assert!(!session.activate(
         |next| {
-            panic!("held slots must not fetch {}", next.path());
+            panic!("a full strip must not fetch {}", next.path());
         },
         |_| None
     ));
     assert_eq!(session.document().title_text(), "home");
+    assert!(session.close_tab());
+    assert_eq!(session.tab_count(), 3);
+}
+
+#[test]
+fn closing_a_leading_tab_leaves_a_hole_the_strip_can_pack() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/home.html"), |_| {
+        Some("<title>home</title><p>x</p>".into())
+    }));
+    assert!(session.open_tab());
+    assert!(session.navigate(url("https://host:8443/other.html"), |_| {
+        Some("<title>other</title><p>y</p>".into())
+    }));
     assert!(session.select_other());
-    assert_eq!(session.document().title_text(), "other");
+    assert_eq!(session.tab_active(), 0);
+    assert!(session.close_tab());
+    assert_eq!(session.tab_count(), 1);
+    assert!(!session.tab_live(0));
+    assert!(session.tab_live(1));
+    assert_eq!(session.tab_active(), 1);
+    assert_eq!(session.tab_title(1), "other");
 }
 
 #[test]

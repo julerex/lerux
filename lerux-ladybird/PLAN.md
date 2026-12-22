@@ -450,6 +450,14 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Status note:** `0x13` saves the current page and starts a title editor. Enter sends that title. The bar is painted when Settings has the bar on and at least one bookmark exists. `0x05` then `1` through `4` chooses a row. A folder lists its children. A page loads. Nothing is dragged and nothing is written to a disk.
 
+## Milestone 28 — Find in page
+
+**Ladybird:** the find bar. `Ctrl+F` opens a 40-pixel bar over the bottom of the chrome. It shows the match count, previous, next, and a case toggle.
+
+**Exit:** A host test finds two matches, moves to the second, wraps, and with case on finds one. The title text is not a match.
+
+**Status note:** `0x06` opens the bar. `0x0e` and `0x10` move. `0x03` toggles case. The search is a byte search of the visible text. The page does not scroll to the match. The count on the bar is one digit.
+
 ## Out of scope
 
 Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

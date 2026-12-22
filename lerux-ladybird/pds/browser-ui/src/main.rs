@@ -30,9 +30,9 @@ use lerux_cothread::{
 use lerux_ladybird_gfx::ShellNote;
 use lerux_ladybird_gfx::{
     commit_target, BarPaint, Bitmap, ControlPage, LadybirdMenu, MenuAction, Omnibox, PixelLine,
-    PopupPaint, TabPaint, BITMAP_VADDR, CMD_BOOKMARK, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
-    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, POPUP_ROWS, SUGGEST_CAP, SUGGEST_SLOTS,
-    TITLE_CAP,
+    PopupPaint, TabPaint, BITMAP_VADDR, CMD_BOOKMARK, CMD_CAP, CMD_FIND, CMD_KEY, CMD_NAVIGATE,
+    CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, POPUP_ROWS, SUGGEST_CAP,
+    SUGGEST_SLOTS, TITLE_CAP,
 };
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 use lerux_ladybird_gfx::{
@@ -111,6 +111,7 @@ unsafe impl Sync for MenuCell {}
 
 static MENU: MenuCell = MenuCell(UnsafeCell::new(LadybirdMenu::new()));
 static SEEN_PAINT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static FIND_OPEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 const POINTER_CAP: usize = 16;
 
@@ -274,11 +275,17 @@ fn show_paint() {
 }
 
 fn on_key(byte: u8) {
+    let find_open = FIND_OPEN.load(Ordering::Relaxed);
+    // A query may start with `P`. Pointer samples wait until the find bar closes.
     if !ladybird_menu().is_open()
         && !star().on
         && !BAR_FOLLOW.load(Ordering::Relaxed)
+        && (pointer_parse().on || !find_open)
         && take_pointer(byte)
     {
+        return;
+    }
+    if find_takes_key(byte, find_open) {
         return;
     }
     let mut navigate = [0u8; CMD_CAP];
@@ -372,6 +379,7 @@ fn tab_view<'a>(
             &titles[2][..lens[2]],
             &titles[3][..lens[3]],
         ],
+        find: control_page().find,
     }
 }
 
@@ -399,6 +407,57 @@ fn show_tabs(address: &[u8]) -> Result<(), ()> {
         &view,
         &bar,
     )
+}
+
+/// Shortcuts that still reach the page while the find bar is open.
+fn find_passes_shortcut(byte: u8) -> bool {
+    matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c | b']')
+}
+
+/// Find owns the key when the bar is open, or when `0x06` can open it.
+///
+/// A closed bar leaves `0x06` for the menu, the title editor, and a pending
+/// bookmarks chord. While the bar is open, `]` still reaches the page even
+/// when the address line is focused.
+fn find_takes_key(byte: u8, find_open: bool) -> bool {
+    if find_open {
+        if take_find(byte, true) {
+            return true;
+        }
+        if byte == b']' {
+            submit(CMD_KEY, &[byte]);
+            return true;
+        }
+        return false;
+    }
+    if byte != 0x06 || star().on || ladybird_menu().is_open() || BAR_FOLLOW.load(Ordering::Relaxed)
+    {
+        return false;
+    }
+    take_find(byte, false)
+}
+
+/// `0x06` opens and closes the bar. While it is open, Escape closes it and
+/// every byte except a page shortcut stays in the query.
+fn take_find(byte: u8, find_open: bool) -> bool {
+    if byte == 0x06 {
+        submit(CMD_FIND, &[byte]);
+        FIND_OPEN.store(!find_open, Ordering::Relaxed);
+        return true;
+    }
+    if !find_open {
+        return false;
+    }
+    if byte == 0x1b {
+        submit(CMD_FIND, &[byte]);
+        FIND_OPEN.store(false, Ordering::Relaxed);
+        return true;
+    }
+    if !find_passes_shortcut(byte) {
+        submit(CMD_FIND, &[byte]);
+        return true;
+    }
+    false
 }
 
 fn edit_address(

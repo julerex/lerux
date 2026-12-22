@@ -6,6 +6,9 @@
 //! navigable. Its document is fetched after the parent and painted inside the
 //! parent's content box. A `src` that does not parse, or a child fetch that
 //! returns no body, leaves that child unloaded. A nested frame is left unloaded.
+//! Find in the visible text lives beside this page.
+
+pub(crate) mod find;
 
 use core::ops::Deref;
 
@@ -478,6 +481,12 @@ impl Session {
     #[must_use]
     pub fn document(&self) -> &Document {
         self.active_ref().document()
+    }
+
+    /// Loaded iframe document on the active tab, when the child fetch succeeded.
+    #[must_use]
+    pub fn child_document(&self) -> Option<&Document> {
+        self.active_ref().child.as_ref()
     }
 
     pub fn document_mut(&mut self) -> &mut Document {
@@ -1247,7 +1256,7 @@ fn first_iframe_src(document: &Document) -> Option<&str> {
     walk(document.children())
 }
 
-fn iframe_rect(boxes: &[LayoutBox<'_, '_>]) -> Option<Rect> {
+pub(super) fn iframe_rect(boxes: &[LayoutBox<'_, '_>]) -> Option<Rect> {
     for layout_box in boxes {
         match layout_box {
             LayoutBox::Block(block) => {

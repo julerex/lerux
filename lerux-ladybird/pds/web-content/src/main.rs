@@ -28,7 +28,7 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_BOOKMARK, CMD_KEY, CMD_NAVIGATE,
+    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_BOOKMARK, CMD_FIND, CMD_KEY, CMD_NAVIGATE,
     CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, SUGGEST_CAP, SUGGEST_SLOTS,
     WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL, WEB_CONTENT_WORKER_CHANNEL,
     WORKER_STATE_OK, WORKER_VADDR,
@@ -44,7 +44,8 @@ use lerux_ladybird_image::{
 };
 use lerux_ladybird_url::Url;
 use lerux_ladybird_web::{
-    run_dom_stream, run_dom_worker, Fetch, MessageSlot, Raster, Session, Task, TaskQueue,
+    painted_text, run_dom_stream, run_dom_worker, Fetch, FindBar, MessageSlot, Raster, Session,
+    Task, TaskQueue,
 };
 
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -105,6 +106,7 @@ impl Handler for HandlerImpl {
 extern "C" fn worker() {
     let mut session = Session::new();
     let mut queue = TaskQueue::default();
+    let mut find = FindBar::new();
     // The QEMU smoke loads the fixture host before the first key. The desk
     // waits for an address. That host is not on the metal network.
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -113,16 +115,16 @@ extern "C" fn worker() {
             continue;
         }
         queue.enqueue_paint();
-        drain(&mut session, &mut queue);
+        drain(&mut session, &mut queue, &mut find);
     }
     loop {
         microkit_cothread_wait_on_channel(KEY_CH);
         fence(Ordering::Acquire);
-        on_command(&mut session, &mut queue);
+        on_command(&mut session, &mut queue, &mut find);
     }
 }
 
-fn on_command(session: &mut Session, queue: &mut TaskQueue) {
+fn on_command(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar) {
     let (cmd, bytes) = {
         let control = control_page();
         let cmd = control.cmd;
@@ -131,7 +133,7 @@ fn on_command(session: &mut Session, queue: &mut TaskQueue) {
         (cmd, bytes)
     };
     if cmd == CMD_NAVIGATE {
-        on_navigate(session, queue, &bytes);
+        on_navigate(session, queue, find, &bytes);
         return;
     }
     if cmd == CMD_BOOKMARK {
@@ -139,48 +141,82 @@ fn on_command(session: &mut Session, queue: &mut TaskQueue) {
             return;
         };
         session.rename_bookmark(text);
-        paint_current(session, false);
+        paint_current(session, find, false);
         return;
     }
     if cmd == CMD_POINTER {
-        on_pointer(session, queue, &bytes);
+        on_pointer(session, queue, find, &bytes);
         return;
     }
     if cmd == CMD_KEY {
-        on_key_byte(session, queue, &bytes);
+        on_key_byte(session, queue, find, &bytes);
+    }
+    if cmd == CMD_FIND
+        && let Some(&byte) = bytes.first()
+    {
+        apply_find(session, find, byte);
     }
 }
 
-fn on_navigate(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
+fn apply_find(session: &Session, find: &mut FindBar, byte: u8) {
+    let text = painted_text(session.document(), session.child_document());
+    if byte == 0x06 {
+        find.toggle_open();
+    } else if find.is_open() {
+        match byte {
+            0x0e => find.next(),
+            0x10 => find.prev(),
+            0x03 => find.toggle_case(&text),
+            0x1b => find.toggle_open(),
+            0x7f | 0x08 => find.backspace(&text),
+            byte if (0x20..0x7f).contains(&byte) => find.push(byte, &text),
+            _ => {}
+        }
+    }
+    let (at, total) = find.count();
+    let page = control_page();
+    page.set_find(
+        find.is_open(),
+        u32::try_from(at).unwrap_or(0),
+        u32::try_from(total).unwrap_or(0),
+    );
+    page.bump_paint();
+    fence(Ordering::Release);
+    page.state = CONTROL_STATE_PAINTED;
+    Channel::new(PAINT_CH).notify();
+    microkit_cothread_wait_on_channel(PAINT_CH);
+}
+
+fn on_navigate(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, bytes: &[u8]) {
     let Ok(text) = core::str::from_utf8(bytes) else {
         return;
     };
-    load_url(session, queue, text);
+    load_url(session, queue, find, text);
 }
 
-fn load_url(session: &mut Session, queue: &mut TaskQueue, text: &str) {
+fn load_url(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, text: &str) {
     if prepare(session, text) {
         control_page().nav_err = 0;
         queue.enqueue_paint();
-        drain(session, queue);
+        drain(session, queue, find);
     } else {
         control_page().nav_err = 1;
-        paint_current(session, false);
+        paint_current(session, find, false);
     }
 }
 
-fn on_pointer(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
+fn on_pointer(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, bytes: &[u8]) {
     let Some(sample) = pointer_sample(bytes) else {
         return;
     };
     if sample.2 == 2 {
         session.wheel();
-        paint_current(session, false);
+        paint_current(session, find, false);
         return;
     }
     if session.pointer(sample.0, sample.1, sample.2 == 1, fetch, load_image) {
         queue.enqueue(session.document());
-        drain(session, queue);
+        drain(session, queue, find);
     }
 }
 
@@ -191,34 +227,34 @@ fn pointer_sample(bytes: &[u8]) -> Option<(i32, i32, u8)> {
     Some((x, y, bytes[3]))
 }
 
-fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
+fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, bytes: &[u8]) {
     let Some(&byte) = bytes.first() else {
         return;
     };
     // `]` is the smoke's next-tab key. `0x1c` is Ctrl+Tab on a serial line,
     // `0x14` is Ctrl+T, and `0x17` is Ctrl+W.
-    if bar_key(session, queue, byte) {
+    if bar_key(session, queue, find, byte) {
         return;
     }
     if byte == b']' || byte == 0x1c {
         if session.select_other() {
-            paint_current(session, false);
+            paint_current(session, find, false);
         }
         return;
     }
     if byte == 0x14 {
         if session.open_tab() {
-            paint_current(session, false);
+            paint_current(session, find, false);
         }
         return;
     }
     if byte == 0x17 {
         if session.close_tab() {
-            paint_current(session, false);
+            paint_current(session, find, false);
         }
         return;
     }
-    if history_key(session, queue, byte) {
+    if history_key(session, queue, find, byte) {
         return;
     }
     if byte == b'\t' {
@@ -227,13 +263,13 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     }
     if (byte == b'\r' || byte == b'\n') && session.activate(fetch, load_image) {
         queue.enqueue(session.document());
-        drain(session, queue);
+        drain(session, queue, find);
     }
 }
 
 static BAR_ARM: AtomicBool = AtomicBool::new(false);
 
-fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
+fn bar_key(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, byte: u8) -> bool {
     // `0x13` is the address-field star. `0x05` arms a bar row, and the next
     // byte `1` through `4` chooses it. Any other byte while armed clears it.
     if BAR_ARM.swap(false, Ordering::Relaxed) {
@@ -249,18 +285,18 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
             // a failed address load, which focuses the address field.
             if prepare(session, &url) {
                 queue.enqueue_paint();
-                drain(session, queue);
+                drain(session, queue, find);
             } else {
-                paint_current(session, false);
+                paint_current(session, find, false);
             }
         } else {
-            paint_current(session, false);
+            paint_current(session, find, false);
         }
         return true;
     }
     if byte == 0x13 {
         session.bookmark_current(None);
-        paint_current(session, false);
+        paint_current(session, find, false);
         return true;
     }
     if byte == 0x05 {
@@ -275,7 +311,7 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
     false
 }
 
-fn history_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
+fn history_key(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, byte: u8) -> bool {
     // `0x02` is Ctrl+B, `0x19` is forward, and `0x12` is Ctrl+R.
     let mut scripts =
         |base: &Url, document: &mut Document, source: &str, write: &mut dyn FnMut(&str)| {
@@ -293,7 +329,7 @@ fn history_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
     };
     if moved {
         queue.enqueue_paint();
-        drain(session, queue);
+        drain(session, queue, find);
     }
     true
 }
@@ -314,7 +350,7 @@ fn prepare(session: &mut Session, text: &str) -> bool {
 
 /// Drain the HTML task queue. Scripts finish before paint. The queue is not
 /// the notification pump: the root still forwards notifications to this worker.
-fn drain(session: &mut Session, queue: &mut TaskQueue) {
+fn drain(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar) {
     let mut failed = session.take_script_error();
     while let Some(task) = queue.pop() {
         match task {
@@ -330,18 +366,30 @@ fn drain(session: &mut Session, queue: &mut TaskQueue) {
                     failed = true;
                 }
             }
-            Task::Paint => paint_current(session, failed),
+            Task::Paint => paint_current(session, find, failed),
         }
     }
     session.refresh_visit();
 }
 
 /// Republish the active tab. Switching tabs uses this path so scripts stay idle.
-fn paint_current(session: &mut Session, failed: bool) {
+fn paint_current(session: &mut Session, find: &mut FindBar, failed: bool) {
     let Some(mut bitmap) = Bitmap::frame(shared_bitmap()) else {
         return;
     };
     session.paint(&mut bitmap);
+    // The bar stays open across back, forward, reload, and tab keys. Recount
+    // against the document that paint just published.
+    if find.is_open() {
+        let text = painted_text(session.document(), session.child_document());
+        find.refresh(&text);
+        let (at, total) = find.count();
+        control_page().set_find(
+            true,
+            u32::try_from(at).unwrap_or(0),
+            u32::try_from(total).unwrap_or(0),
+        );
+    }
     publish(session, failed);
     microkit_cothread_wait_on_channel(PAINT_CH);
 }

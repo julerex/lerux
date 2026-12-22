@@ -55,6 +55,8 @@ pub const CMD_KEY: u32 = 2;
 pub const CMD_POINTER: u32 = 3;
 /// Replace the title of the bookmark for the page on screen.
 pub const CMD_BOOKMARK: u32 = 4;
+/// One find-bar byte. `0x06` opens and closes the bar.
+pub const CMD_FIND: u32 = 5;
 
 /// Command bytes. A URL or one key.
 pub const CMD_CAP: usize = 128;
@@ -112,6 +114,8 @@ pub struct ControlPage {
     pub bar_len: [u8; 4],
     /// Bar labels. A folder name or a page title.
     pub bar_label: [[u8; 16]; 4],
+    /// Bit 0 is the find bar. Bits 8-15 are the match index. Bits 16-23 are the count.
+    pub find: u32,
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
@@ -131,6 +135,7 @@ const _: () = assert!(
             + 4
             + 4
             + 16 * 4
+            + 4
 );
 
 /// A zeroed control page. Padding stays zero.
@@ -503,6 +508,13 @@ impl ControlPage {
         }
         let n = usize::from(self.bar_len[index]).min(16);
         &self.bar_label[index][..n]
+    }
+
+    /// Store the find bar. `open` is bit 0, then the match index and the count.
+    ///
+    /// Each count occupies eight bits. A value past 255 stays 255.
+    pub fn set_find(&mut self, open: bool, at: u32, total: u32) {
+        self.find = u32::from(open) | (at.min(255) << 8) | (total.min(255) << 16);
     }
 }
 

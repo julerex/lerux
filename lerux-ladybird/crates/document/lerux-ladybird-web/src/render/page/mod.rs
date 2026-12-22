@@ -23,7 +23,7 @@ use lerux_ladybird_url::Url;
 
 use crate::{
     layout::{LayoutBox, LayoutTree},
-    StyleSheet, StyledDocument,
+    Display, StyleSheet, StyledDocument, StyledNode,
 };
 
 /// One document fetch.
@@ -447,25 +447,48 @@ impl Page {
         text.element_index() == Some(index)
     }
 
-    /// An image or block child paints a box the text-line hit does not cover.
+    /// An image child paints a box the text-line hit does not cover.
+    ///
+    /// `display: none` on the link, an ancestor, or the image leaves no box.
     fn link_paints_box(&self, index: usize) -> bool {
-        let Some(element) = element_by_index(self.document.children(), index) else {
-            return false;
-        };
-        paints_box(element.children())
+        let sheet = author_sheet(&self.document);
+        let styled = StyledDocument::new(&self.document, &sheet);
+        displayed_image(styled.children(), index)
+    }
+
+    /// The focused link, or the link that contains the focused element.
+    fn link_index(&self, index: usize) -> Option<usize> {
+        if self.link_href(index).is_some() {
+            return Some(index);
+        }
+        let element = element_by_index(self.document.children(), index)?;
+        enclosing_link(&element).map(|link| link.index())
     }
 }
 
-fn paints_box(children: Children<'_>) -> bool {
-    for node in children {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        if element.name() == "img" || paints_box(element.children()) {
-            return true;
+fn displayed_image(children: &[StyledNode<'_>], index: usize) -> bool {
+    children.iter().any(|node| match node {
+        StyledNode::Text(_) => false,
+        StyledNode::Element(element) => {
+            if element.style().display() == Display::None {
+                return false;
+            }
+            if element.element().index() == index {
+                return paints_displayed_image(element.children());
+            }
+            displayed_image(element.children(), index)
         }
-    }
-    false
+    })
+}
+
+fn paints_displayed_image(children: &[StyledNode<'_>]) -> bool {
+    children.iter().any(|node| match node {
+        StyledNode::Text(_) => false,
+        StyledNode::Element(element) => {
+            element.style().display() != Display::None
+                && (element.element().name() == "img" || paints_displayed_image(element.children()))
+        }
+    })
 }
 
 /// How many top-level tabs one session can hold.
@@ -650,8 +673,10 @@ impl Session {
         let page = self.active_ref();
         let index = page.focus?;
         let base = page.url()?;
-        if let Some(href) = page.link_href(index) {
-            if !page.hit_is_link(index) && !page.link_paints_box(index) {
+        if let Some(link) = page.link_index(index)
+            && let Some(href) = page.link_href(link)
+        {
+            if !page.hit_is_link(link) && !page.link_paints_box(link) {
                 return None;
             }
             let url = Url::parse(&href, Some(base)).ok()?;
@@ -1148,6 +1173,21 @@ fn element_by_index(nodes: Children<'_>, index: usize) -> Option<Element<'_>> {
         }
     }
     None
+}
+
+fn enclosing_link<'a>(element: &Element<'a>) -> Option<Element<'a>> {
+    let mut current = element.parent();
+    loop {
+        match current {
+            Parent::Document => return None,
+            Parent::Element(parent) => {
+                if parent.name() == "a" && parent.href().is_some() {
+                    return Some(parent);
+                }
+                current = parent.parent();
+            }
+        }
+    }
 }
 
 fn enclosing_form<'a>(element: &Element<'a>) -> Option<Element<'a>> {

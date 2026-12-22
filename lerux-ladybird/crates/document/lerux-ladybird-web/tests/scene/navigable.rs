@@ -1,7 +1,7 @@
 use lerux_ladybird_gfx::{Bitmap, Color, FRAME_BYTES};
 use lerux_ladybird_html::{Children, Document, Node};
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{Page, Session};
+use lerux_ladybird_web::{Page, Raster, Session};
 
 const FIRST: &str = "<!DOCTYPE html><html><head><title>one</title></head><body><p><a href=\"second.html\">go</a></p></body></html>";
 const SECOND: &str = "<!DOCTYPE html><html><head><title>two</title></head><body><p>top</p><p id=mark>later</p></body></html>";
@@ -544,6 +544,40 @@ fn an_image_download_link_records_the_file() {
     assert!(session.focus_tab());
     assert!(session.activate(|_| Some("abcd".into()), |_| None));
     assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_click_on_an_image_download_link_records_the_file() {
+    let mut session = Session::new();
+    assert!(session.navigate_with(
+        url("https://host:8443/pic.html"),
+        |_| Some("<title>pic</title><a href=\"/file.bin\"><img src=\"/grid.png\"></a>".into()),
+        |_| Some(Raster {
+            width: 16,
+            height: 16,
+            pixels: vec![0; 16 * 16 * 4],
+        }),
+    ));
+    assert!(!session.pointer(10, 10, true, |_| None, |_| None));
+    assert!(session.pointer(10, 10, false, |_| Some("abcd".into()), |_| None));
+    let (target, body) = session.download_ask().expect("download");
+    assert!(body.is_none());
+    assert!(session.take_download_post(&target, None, Some(b"abcd")));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_hidden_image_download_link_does_not_record() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: none }</style><title>pic</title></head><body><a href=\"/file.bin\"><img src=\"/grid.png\"></a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.download_ask().is_none());
+    assert!(!session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download_count(), 0);
     assert_eq!(session.document().title_text(), "pic");
 }
 

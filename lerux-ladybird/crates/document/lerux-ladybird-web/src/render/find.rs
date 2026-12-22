@@ -138,7 +138,8 @@ pub fn visible_text_with(document: &Document, hide_iframe: bool) -> Vec<u8> {
     with_styled(document, |children| {
         let mut out = Vec::new();
         let mut covered = false;
-        walk(children, &mut out, hide_iframe, &mut covered, false, false);
+        let flags = if hide_iframe { HIDE_IFRAME } else { 0 };
+        walk(children, &mut out, &mut covered, flags);
         out
     })
     .unwrap_or_default()
@@ -175,12 +176,19 @@ fn iframe_shown(document: &Document) -> bool {
 }
 
 fn has_iframe(children: &[StyledNode<'_>]) -> bool {
+    has_iframe_in(children, false)
+}
+
+fn has_iframe_in(children: &[StyledNode<'_>], item: bool) -> bool {
     children.iter().any(|child| match child {
         StyledNode::Text(_) => false,
         StyledNode::Element(element) => {
             element.style().display() != Display::None
-                && ((element.element().name() == "iframe" && iframe_box(element))
-                    || has_iframe(element.children()))
+                && ((element.element().name() == "iframe" && iframe_painted(element, item))
+                    || has_iframe_in(
+                        element.children(),
+                        matches!(element.style().display(), Display::Flex | Display::Grid),
+                    ))
         }
     })
 }
@@ -192,18 +200,21 @@ fn iframe_box(element: &StyledElement<'_>) -> bool {
     )
 }
 
-fn walk(
-    children: &[StyledNode<'_>],
-    out: &mut Vec<u8>,
-    hide_iframe: bool,
-    covered: &mut bool,
-    skip_text: bool,
-    flex_item: bool,
-) {
+/// Flex and grid layout make a box for a non-`none` item even when its display is inline.
+fn iframe_painted(element: &StyledElement<'_>, item: bool) -> bool {
+    iframe_box(element) || item
+}
+
+const HIDE_IFRAME: u8 = 1;
+const SKIP_TEXT: u8 = 2;
+const FLEX_ITEM: u8 = 4;
+const BOX_ITEM: u8 = 8;
+
+fn walk(children: &[StyledNode<'_>], out: &mut Vec<u8>, covered: &mut bool, flags: u8) {
     for child in children {
         match child {
             StyledNode::Text(text) => {
-                if !skip_text {
+                if flags & SKIP_TEXT == 0 {
                     out.extend_from_slice(text.data().as_bytes());
                 }
             }
@@ -211,27 +222,29 @@ fn walk(
                 if element.style().display() == Display::None {
                     continue;
                 }
-                if hide_iframe
+                if flags & HIDE_IFRAME != 0
                     && !*covered
                     && element.element().name() == "iframe"
-                    && iframe_box(element)
+                    && iframe_painted(element, flags & BOX_ITEM != 0)
                 {
                     *covered = true;
                     continue;
                 }
                 // A flex item is laid out by `layout_shrink`, which paints its
                 // direct text. A flex or grid container laid out as a block skips it.
-                let skip = !flex_item
-                    && matches!(element.style().display(), Display::Flex | Display::Grid);
-                let child_item = element.style().display() == Display::Flex;
-                walk(
-                    element.children(),
-                    out,
-                    hide_iframe,
-                    covered,
-                    skip,
-                    child_item,
-                );
+                let mut next = flags & HIDE_IFRAME;
+                if flags & FLEX_ITEM == 0
+                    && matches!(element.style().display(), Display::Flex | Display::Grid)
+                {
+                    next |= SKIP_TEXT;
+                }
+                if element.style().display() == Display::Flex {
+                    next |= FLEX_ITEM;
+                }
+                if matches!(element.style().display(), Display::Flex | Display::Grid) {
+                    next |= BOX_ITEM;
+                }
+                walk(element.children(), out, covered, next);
             }
         }
     }

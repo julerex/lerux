@@ -594,10 +594,15 @@ impl Session {
         let Some(url) = self.active_ref().url().cloned() else {
             return false;
         };
-        self.active_page()
+        let ok = self
+            .active_page()
             .reload_with_scripts(load, image, |document, source, write| {
                 scripts(&url, document, source, write)
-            })
+            });
+        if ok {
+            self.active_page().replaced = false;
+        }
+        ok
     }
 
     #[must_use]
@@ -629,13 +634,21 @@ impl Session {
             return false;
         };
         let base = url.clone();
-        let ok = self.active_page().navigate_with_scripts(
+        let force = self
+            .active_ref()
+            .url()
+            .is_some_and(|current| current.to_string() == text);
+        let ok = self.active_page().navigate_request(
             url,
+            None,
+            force,
             load,
             image,
             |document, source, write| scripts(&base, document, source, write),
         );
-        if !ok {
+        if ok {
+            self.active_page().replaced = false;
+        } else {
             let _ = self.active_page().step_history(-delta);
         }
         ok

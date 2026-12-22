@@ -452,6 +452,18 @@ fn a_same_url_post_is_a_history_entry() {
         |_| None,
     ));
     assert!(session.can_back());
+    assert!(session.go_back(
+        |next| {
+            assert!(next.body.is_none());
+            Some("<title>post</title><form method=post><input type=submit></form>".into())
+        },
+        |_| None,
+        |_, _, _, _| false,
+    ));
+    assert_eq!(session.document().title_text(), "post");
+    assert!(session.can_forward());
+    assert!(session.navigate(url("https://host:8443/post.html"), |_| None));
+    assert!(session.can_forward());
 }
 
 #[test]

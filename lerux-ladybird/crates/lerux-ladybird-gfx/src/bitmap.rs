@@ -1181,6 +1181,9 @@ pub struct TabPaint<'a> {
     pub can_back: bool,
     /// The forward button can move.
     pub can_forward: bool,
+    /// Menu state. Bit 0 is open, bit 1 is the settings sheet, bit 2 is the
+    /// bookmarks bar, and the next byte is the highlighted row.
+    pub menu: u32,
 }
 
 /// Rows of the omnibox popup, painted over the top of the page.
@@ -1246,6 +1249,7 @@ pub fn paint_chrome(
         return false;
     };
     paint_popup(&mut bitmap, popup);
+    paint_menu(&mut bitmap, tabs);
     true
 }
 
@@ -1271,6 +1275,53 @@ fn paint_popup(bitmap: &mut Bitmap<'_>, popup: &PopupPaint<'_>) {
             }
             cursor += crate::font::GLYPH_WIDTH;
         }
+    }
+}
+
+fn paint_menu(bitmap: &mut Bitmap<'_>, tabs: &TabPaint<'_>) {
+    bitmap.fill_rect(Rect::new(300, 8, 12, 12), TOOLBAR);
+    if tabs.menu & 1 == 0 {
+        return;
+    }
+    let labels: [&[u8]; 6] = [
+        b"New Tab",
+        b"History",
+        b"Bookmarks",
+        b"Downloads",
+        b"Find",
+        b"Settings",
+    ];
+    let top = i32::try_from(ADDRESS_ROWS).unwrap_or(0);
+    if tabs.menu & 2 != 0 {
+        bitmap.fill_rect(Rect::new(0, top, 320, 8), STRIP);
+        paint_label(bitmap, b"bar", 8, top);
+        if tabs.menu & 4 != 0 {
+            bitmap.set_pixel(40, top + 3, CHROME_TEXT);
+        }
+        return;
+    }
+    let selected = (tabs.menu >> 8) & 0xff;
+    for (index, label) in labels.iter().enumerate() {
+        let y = top + i32::try_from(index).unwrap_or(0) * 8;
+        let fill = if u32::try_from(index).unwrap_or(0) == selected {
+            STRIP
+        } else {
+            TOOLBAR
+        };
+        bitmap.fill_rect(Rect::new(0, y, 320, 8), fill);
+        paint_label(bitmap, label, 8, y);
+    }
+}
+
+fn paint_label(bitmap: &mut Bitmap<'_>, text: &[u8], mut cursor: i32, y: i32) {
+    for &byte in text {
+        if cursor > 300 {
+            break;
+        }
+        if let Some(mark) = crate::font::glyph(byte as char) {
+            mark.paint(bitmap, cursor, y, CHROME_TEXT);
+        }
+        cursor += crate::font::GLYPH_WIDTH;
     }
 }
 

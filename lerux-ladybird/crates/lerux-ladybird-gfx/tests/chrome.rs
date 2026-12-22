@@ -18,6 +18,7 @@ fn the_page_starts_under_the_quiet_band() {
         titles: [b"lerux", b"", b"", b""],
         can_back: false,
         can_forward: false,
+        menu: 0,
     };
     assert!(paint_chrome(
         &mut scanout,
@@ -47,6 +48,7 @@ fn a_packed_strip_paints_the_live_tab_after_a_hole() {
         titles: [b"other", b"", b"", b""],
         can_back: false,
         can_forward: false,
+        menu: 0,
     };
     assert!(paint_chrome(
         &mut scanout,

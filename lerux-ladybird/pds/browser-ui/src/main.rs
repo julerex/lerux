@@ -295,7 +295,7 @@ fn on_key(byte: u8) {
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     redraw();
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
-    {
+    if navigate_len == 0 && key.is_none() {
         let mut address = [0u8; CMD_CAP];
         let len = {
             let line = address_line();

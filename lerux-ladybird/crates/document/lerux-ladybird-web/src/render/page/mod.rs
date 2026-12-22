@@ -585,8 +585,34 @@ impl Session {
         let name = url.path().rsplit('/').next().unwrap_or("file");
         let failed = body.is_none();
         let size = body.as_ref().map_or(0, String::len);
-        self.downloads.record(name, size, failed);
-        !failed
+        self.downloads.record(name, &url.to_string(), size, failed);
+        true
+    }
+
+    /// Record a download from raw bytes. A missing body is a failure.
+    pub fn take_download_bytes(&mut self, url: &Url, body: Option<&[u8]>) -> bool {
+        let name = url.path().rsplit('/').next().unwrap_or("file");
+        let failed = body.is_none();
+        let size = body.map_or(0, <[u8]>::len);
+        self.downloads.record(name, &url.to_string(), size, failed);
+        true
+    }
+
+    /// Download URL for the focused link or form, when that target is a download.
+    #[must_use]
+    pub fn download_target(&self) -> Option<Url> {
+        let page = self.active_ref();
+        let index = page.focus?;
+        let base = page.url()?;
+        if let Some(href) = page.link_href(index) {
+            let url = Url::parse(&href, Some(base)).ok()?;
+            return super::downloads::is_download(url.path()).then_some(url);
+        }
+        let element = element_by_index(page.document.children(), index)?;
+        let form = enclosing_form(&element)?;
+        let action = form.action().unwrap_or("");
+        let url = Url::parse(action, Some(base)).ok()?;
+        super::downloads::is_download(url.path()).then_some(url)
     }
 
     #[must_use]
@@ -602,22 +628,28 @@ impl Session {
             .map(|item| (item.name.as_str(), item.size, item.failed))
     }
 
+    /// Stored URL of download `index`.
+    #[must_use]
+    pub fn download_url(&self, index: usize) -> Option<&str> {
+        self.downloads.get(index).map(|item| item.url.as_str())
+    }
+
     /// Fetch a failed download again.
     pub fn retry_download(
         &mut self,
         index: usize,
         mut load: impl FnMut(Fetch<'_>) -> Option<String>,
     ) -> bool {
-        let Some((name, _, failed)) = self.download(index) else {
+        let Some((_, _, failed)) = self.download(index) else {
             return false;
         };
         if !failed {
             return false;
         }
-        let Some(base) = self.active_ref().url().cloned() else {
+        let Some(text) = self.download_url(index).map(ToString::to_string) else {
             return false;
         };
-        let Ok(url) = Url::parse(name, Some(&base)) else {
+        let Ok(url) = Url::parse(&text, None) else {
             return false;
         };
         let body = load(Fetch {
@@ -883,6 +915,9 @@ impl Session {
                 Some((href, new_tab))
             })
         };
+        if let Some(url) = self.download_target() {
+            return self.take_download(&url, load);
+        }
         if let Some((href, true)) = blank {
             return self.open_blank(&href, load, image);
         }
@@ -945,6 +980,9 @@ impl Session {
             return false;
         }
         self.active_page().focus = Some(pressed);
+        if self.download_target().is_some() {
+            return true;
+        }
         self.activate(load, image)
     }
 
@@ -969,6 +1007,9 @@ impl Session {
         let Ok(next) = Url::parse(href, Some(&base)) else {
             return false;
         };
+        if super::downloads::is_download(next.path()) {
+            return self.take_download(&next, load);
+        }
         let mut page = Page::new();
         if !page.navigate_with(next, load, image) {
             return false;

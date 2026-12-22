@@ -486,7 +486,7 @@ fn a_download_stays_in_memory_and_a_retry_replaces_a_failure() {
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {
         Some("<title>a</title>".into())
     }));
-    assert!(!session.navigate(url("https://host:8443/file.bin"), |_| None));
+    assert!(session.navigate(url("https://host:8443/file.bin"), |_| None));
     assert_eq!(session.download(0), Some(("file.bin", 0, true)));
     assert_eq!(session.document().title_text(), "a");
     assert!(session.retry_download(0, |_| Some("abcd".into())));

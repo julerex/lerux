@@ -44,8 +44,8 @@ use lerux_ladybird_image::{
 };
 use lerux_ladybird_url::Url;
 use lerux_ladybird_web::{
-    painted_text, run_dom_stream, run_dom_worker, Fetch, FindBar, MessageSlot, Raster, Session,
-    Task, TaskQueue,
+    is_download, painted_text, run_dom_stream, run_dom_worker, Fetch, FindBar, MessageSlot, Raster,
+    Session, Task, TaskQueue,
 };
 
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -215,6 +215,10 @@ fn on_pointer(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, 
         return;
     }
     if session.pointer(sample.0, sample.1, sample.2 == 1, fetch, load_image) {
+        if take_focused_download(session) {
+            paint_current(session, find, false);
+            return;
+        }
         queue.enqueue(session.document());
         drain(session, queue, find);
     }
@@ -261,9 +265,15 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar,
         session.focus_tab();
         return;
     }
-    if (byte == b'\r' || byte == b'\n') && session.activate(fetch, load_image) {
-        queue.enqueue(session.document());
-        drain(session, queue, find);
+    if byte == b'\r' || byte == b'\n' {
+        if take_focused_download(session) {
+            paint_current(session, find, false);
+            return;
+        }
+        if session.activate(fetch, load_image) {
+            queue.enqueue(session.document());
+            drain(session, queue, find);
+        }
     }
 }
 
@@ -311,6 +321,15 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, byt
     false
 }
 
+fn take_focused_download(session: &mut Session) -> bool {
+    let Some(url) = session.download_target() else {
+        return false;
+    };
+    let bytes = fetch_bytes(&url, None);
+    session.take_download_bytes(&url, bytes.as_deref());
+    true
+}
+
 fn history_key(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar, byte: u8) -> bool {
     // `0x02` is Ctrl+B, `0x19` is forward, and `0x12` is Ctrl+R.
     let mut scripts =
@@ -338,6 +357,10 @@ fn prepare(session: &mut Session, text: &str) -> bool {
     let Ok(url) = Url::parse(text, None) else {
         return false;
     };
+    if is_download(url.path()) {
+        let bytes = fetch_bytes(&url, None);
+        return session.take_download_bytes(&url, bytes.as_deref());
+    }
     let base = url.clone();
     session.navigate_with_scripts(url, fetch, load_image, move |document, source, write| {
         let mut load = |path: &str| {

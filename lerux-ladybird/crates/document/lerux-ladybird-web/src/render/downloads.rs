@@ -9,6 +9,7 @@ const CAP: usize = 8;
 /// One in-memory download.
 pub struct Download {
     pub name: String,
+    pub url: String,
     pub size: usize,
     pub failed: bool,
 }
@@ -43,12 +44,13 @@ impl Downloads {
     }
 
     /// Record a finished or failed download. The oldest drops at eight.
-    pub fn record(&mut self, name: &str, size: usize, failed: bool) {
+    pub fn record(&mut self, name: &str, url: &str, size: usize, failed: bool) {
         if self.items.len() >= CAP {
             self.items.remove(0);
         }
         self.items.push(Download {
             name: String::from(name),
+            url: String::from(url),
             size,
             failed,
         });

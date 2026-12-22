@@ -1260,20 +1260,24 @@ pub fn paint_chrome(
         bitmap.fill_rect(Rect::new(0, strip, width, toolbar), TOOLBAR);
         paint_tabs(&mut bitmap, width, tabs);
         paint_nav(&mut bitmap, strip, tabs);
-        if tabs.downloads > 0 {
-            bitmap.fill_rect(Rect::new(292, strip + 6, 20, 28), TOOLBAR);
-            bitmap.set_pixel(300, strip + 18, CHROME_TEXT);
-        }
         let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
         let mut cursor = 112;
+        let limit = if tabs.downloads > 0 { 288 } else { width - 8 };
         for &byte in address {
+            if cursor > limit {
+                break;
+            }
             if let Some(mark) = crate::font::glyph(byte as char) {
                 mark.paint(&mut bitmap, cursor, text_y, CHROME_TEXT);
             }
             cursor += crate::font::GLYPH_WIDTH;
-            if cursor > width - 8 {
-                break;
-            }
+        }
+        if tabs.downloads > 0 {
+            bitmap.fill_rect(Rect::new(292, strip + 6, 20, 28), STRIP);
+            bitmap.set_pixel(300, strip + 14, CHROME_TEXT);
+            bitmap.set_pixel(300, strip + 18, CHROME_TEXT);
+            bitmap.set_pixel(298, strip + 20, CHROME_TEXT);
+            bitmap.set_pixel(302, strip + 20, CHROME_TEXT);
         }
         if tabs.find & 1 != 0 {
             paint_find(&mut bitmap, tabs.find);

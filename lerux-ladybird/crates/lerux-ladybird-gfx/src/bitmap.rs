@@ -1189,6 +1189,8 @@ pub struct TabPaint<'a> {
     pub menu: u32,
     /// Find bar. Bit 0 is open. Bits 8-15 are the match index. Bits 16-23 are the count.
     pub find: u32,
+    /// Downloads kept in memory. The button is painted only when this is non-zero.
+    pub downloads: u32,
 }
 
 /// Rows of the omnibox popup, painted over the top of the page.
@@ -1259,15 +1261,9 @@ pub fn paint_chrome(
         paint_tabs(&mut bitmap, width, tabs);
         paint_nav(&mut bitmap, strip, tabs);
         let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
-        let mut cursor = 112;
-        for &byte in address {
-            if let Some(mark) = crate::font::glyph(byte as char) {
-                mark.paint(&mut bitmap, cursor, text_y, CHROME_TEXT);
-            }
-            cursor += crate::font::GLYPH_WIDTH;
-            if cursor > width - 8 {
-                break;
-            }
+        paint_address(&mut bitmap, address, text_y, width, tabs.downloads);
+        if tabs.downloads > 0 {
+            paint_downloads(&mut bitmap, strip);
         }
         if tabs.find & 1 != 0 {
             paint_find(&mut bitmap, tabs.find);
@@ -1386,6 +1382,32 @@ fn paint_reload(bitmap: &mut Bitmap<'_>, x: i32, y: i32) {
     for row in 8..19 {
         bitmap.set_pixel(x + 16, y + row - 8, CHROME_TEXT);
     }
+}
+
+/// Paint the address. With no download button, a glyph that starts at the
+/// right edge is kept. With the button shown, the address stops before it.
+fn paint_address(bitmap: &mut Bitmap<'_>, address: &[u8], text_y: i32, width: i32, downloads: u32) {
+    let mut cursor = 112;
+    for &byte in address {
+        if downloads > 0 && cursor + crate::font::GLYPH_WIDTH > 292 {
+            break;
+        }
+        if let Some(mark) = crate::font::glyph(byte as char) {
+            mark.paint(bitmap, cursor, text_y, CHROME_TEXT);
+        }
+        cursor += crate::font::GLYPH_WIDTH;
+        if downloads == 0 && cursor > width - 8 {
+            break;
+        }
+    }
+}
+
+fn paint_downloads(bitmap: &mut Bitmap<'_>, strip: i32) {
+    bitmap.fill_rect(Rect::new(292, strip + 6, 20, 28), STRIP);
+    bitmap.set_pixel(300, strip + 14, CHROME_TEXT);
+    bitmap.set_pixel(300, strip + 18, CHROME_TEXT);
+    bitmap.set_pixel(298, strip + 20, CHROME_TEXT);
+    bitmap.set_pixel(302, strip + 20, CHROME_TEXT);
 }
 
 fn paint_find(bitmap: &mut Bitmap<'_>, find: u32) {

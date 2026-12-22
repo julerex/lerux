@@ -6,8 +6,10 @@
 //! navigable. Its document is fetched after the parent and painted inside the
 //! parent's content box. A `src` that does not parse, or a child fetch that
 //! returns no body, leaves that child unloaded. A nested frame is left unloaded.
-//! Find in the visible text lives beside this page.
+//! Find in the visible text lives beside this page. Downloads kept in memory
+//! live beside this page.
 
+pub(crate) mod downloads;
 pub(crate) mod find;
 
 use core::ops::Deref;
@@ -23,7 +25,7 @@ use lerux_ladybird_url::Url;
 
 use crate::{
     layout::{LayoutBox, LayoutTree},
-    StyleSheet, StyledDocument,
+    Display, StyleSheet, StyledDocument, StyledElement, StyledNode,
 };
 
 /// One document fetch.
@@ -446,6 +448,75 @@ impl Page {
         };
         text.element_index() == Some(index)
     }
+
+    /// Visible text or an image paints a box the text-line hit does not cover.
+    ///
+    /// A block, flex, or grid anchor does not tag its text with the link index,
+    /// so `hit_is_link` misses that text. Flex and grid layout skip direct text.
+    /// A flex item is laid out by shrink layout, which paints that text.
+    /// `display: none` on the link, an ancestor, the text, or the image leaves
+    /// no box.
+    fn link_paints_box(&self, index: usize) -> bool {
+        let sheet = author_sheet(&self.document);
+        let styled = StyledDocument::new(&self.document, &sheet);
+        displayed_link(styled.children(), index, LinkLayout::Flow)
+    }
+
+    /// The focused link, or the link that contains the focused element.
+    fn link_index(&self, index: usize) -> Option<usize> {
+        if self.link_href(index).is_some() {
+            return Some(index);
+        }
+        let element = element_by_index(self.document.children(), index)?;
+        enclosing_link(&element).map(|link| link.index())
+    }
+}
+
+/// How an element lays out its children. A flex item uses flow layout.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum LinkLayout {
+    Flow,
+    Flex,
+    Grid,
+}
+
+fn link_layout(element: &StyledElement<'_>, parent: LinkLayout) -> LinkLayout {
+    if parent == LinkLayout::Flex {
+        return LinkLayout::Flow;
+    }
+    match element.style().display() {
+        Display::Flex => LinkLayout::Flex,
+        Display::Grid => LinkLayout::Grid,
+        Display::None | Display::Block | Display::Inline => LinkLayout::Flow,
+    }
+}
+
+fn displayed_link(children: &[StyledNode<'_>], index: usize, parent: LinkLayout) -> bool {
+    children.iter().any(|node| match node {
+        StyledNode::Text(_) => false,
+        StyledNode::Element(element) => {
+            if element.style().display() == Display::None {
+                return false;
+            }
+            if element.element().index() == index {
+                return paints_displayed_link(element, parent);
+            }
+            displayed_link(element.children(), index, link_layout(element, parent))
+        }
+    })
+}
+
+fn paints_displayed_link(element: &StyledElement<'_>, parent: LinkLayout) -> bool {
+    if element.element().name() == "img" {
+        return true;
+    }
+    let layout = link_layout(element, parent);
+    element.children().iter().any(|node| match node {
+        StyledNode::Text(text) => layout == LinkLayout::Flow && !text.data().is_empty(),
+        StyledNode::Element(child) => {
+            child.style().display() != Display::None && paints_displayed_link(child, layout)
+        }
+    })
 }
 
 /// How many top-level tabs one session can hold.
@@ -460,6 +531,7 @@ pub struct Session {
     memory: super::stores::Memory,
     /// Folder whose children the bookmarks bar is listing.
     open_folder: Option<String>,
+    downloads: downloads::Downloads,
 }
 
 impl Session {
@@ -475,6 +547,7 @@ impl Session {
             active: 0,
             memory: super::stores::Memory::new(),
             open_folder: None,
+            downloads: downloads::Downloads::new(),
         }
     }
 
@@ -562,6 +635,9 @@ impl Session {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
+        if downloads::is_download(url.path()) {
+            return self.take_download(&url, load);
+        }
         let before = self.active_ref().url().map(ToString::to_string);
         let ok = self.active_page().navigate_with(url, load, image);
         if ok {
@@ -569,6 +645,135 @@ impl Session {
             self.active_page().remember();
         }
         ok
+    }
+
+    fn take_download(&mut self, url: &Url, load: impl FnMut(Fetch<'_>) -> Option<String>) -> bool {
+        self.take_download_body(url, None, load)
+    }
+
+    fn take_download_body(
+        &mut self,
+        url: &Url,
+        body: Option<&str>,
+        mut load: impl FnMut(Fetch<'_>) -> Option<String>,
+    ) -> bool {
+        let got = load(Fetch { url, body });
+        let name = url.path().rsplit('/').next().unwrap_or("file");
+        let failed = got.is_none();
+        let size = got.as_ref().map_or(0, String::len);
+        self.downloads
+            .record(name, &url.to_string(), body, size, failed);
+        true
+    }
+
+    /// Record a download from raw bytes. A missing body is a failure.
+    pub fn take_download_bytes(&mut self, url: &Url, body: Option<&[u8]>) -> bool {
+        self.take_download_post(url, None, body)
+    }
+
+    /// Record a download and keep POST fields for a later retry.
+    pub fn take_download_post(
+        &mut self,
+        url: &Url,
+        post: Option<&str>,
+        body: Option<&[u8]>,
+    ) -> bool {
+        let name = url.path().rsplit('/').next().unwrap_or("file");
+        let failed = body.is_none();
+        let size = body.map_or(0, <[u8]>::len);
+        self.downloads
+            .record(name, &url.to_string(), post, size, failed);
+        true
+    }
+
+    /// Download URL for the focused link or form, when that target is a download.
+    #[must_use]
+    pub fn download_target(&self) -> Option<Url> {
+        self.download_ask().map(|(url, _)| url)
+    }
+
+    /// Download URL and optional POST body for the focused link or form.
+    ///
+    /// A GET form puts named fields in the query. A POST form keeps those
+    /// fields in the body. Ordinary content inside a form is not a download.
+    /// A link activates when its text is the painted hit, or when the link
+    /// itself paints visible text or an image.
+    #[must_use]
+    pub fn download_ask(&self) -> Option<(Url, Option<String>)> {
+        let page = self.active_ref();
+        let index = page.focus?;
+        let base = page.url()?;
+        if let Some(link) = page.link_index(index)
+            && let Some(href) = page.link_href(link)
+        {
+            if !page.hit_is_link(link) && !page.link_paints_box(link) {
+                return None;
+            }
+            let url = Url::parse(&href, Some(base)).ok()?;
+            return downloads::is_download(url.path()).then_some((url, None));
+        }
+        let element = element_by_index(page.document.children(), index)?;
+        if !is_submittable(&element) {
+            return None;
+        }
+        let form = enclosing_form(&element)?;
+        let fields = form_query(&form);
+        let action = form.action().unwrap_or("");
+        if form_is_post(&form) {
+            let url = Url::parse(action, Some(base)).ok()?;
+            return downloads::is_download(url.path()).then_some((url, Some(fields)));
+        }
+        let url = form_target(base, action, &fields)?;
+        downloads::is_download(url.path()).then_some((url, None))
+    }
+
+    #[must_use]
+    pub fn download_count(&self) -> usize {
+        self.downloads.len()
+    }
+
+    /// Name, received size, and whether the download failed.
+    #[must_use]
+    pub fn download(&self, index: usize) -> Option<(&str, usize, bool)> {
+        self.downloads
+            .get(index)
+            .map(|item| (item.name.as_str(), item.size, item.failed))
+    }
+
+    /// Stored URL of download `index`.
+    #[must_use]
+    pub fn download_url(&self, index: usize) -> Option<&str> {
+        self.downloads.get(index).map(|item| item.url.as_str())
+    }
+
+    /// Fetch a failed download again. The body is raw bytes, so a `.bin`
+    /// that is not UTF-8 still records its size.
+    pub fn retry_download(
+        &mut self,
+        index: usize,
+        mut load: impl FnMut(Fetch<'_>) -> Option<Vec<u8>>,
+    ) -> bool {
+        let Some((_, _, failed)) = self.download(index) else {
+            return false;
+        };
+        if !failed {
+            return false;
+        }
+        let Some(text) = self.download_url(index).map(ToString::to_string) else {
+            return false;
+        };
+        let Ok(url) = Url::parse(&text, None) else {
+            return false;
+        };
+        let post = self.downloads.get(index).and_then(|item| item.body.clone());
+        let body = load(Fetch {
+            url: &url,
+            body: post.as_deref(),
+        });
+        let failed = body.is_none();
+        let size = body.as_ref().map_or(0, Vec::len);
+        self.downloads.retry(index, size, failed);
+        !failed
     }
 
     /// Step back one history entry and load it. False at the start of the list.
@@ -778,6 +983,9 @@ impl Session {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
+        if downloads::is_download(url.path()) {
+            return self.take_download(&url, load);
+        }
         let before = self.active_ref().url().map(ToString::to_string);
         let ok = self
             .active_page()
@@ -821,6 +1029,9 @@ impl Session {
                 Some((href, new_tab))
             })
         };
+        if let Some((url, body)) = self.download_ask() {
+            return self.take_download_body(&url, body.as_deref(), load);
+        }
         if let Some((href, true)) = blank {
             return self.open_blank(&href, load, image);
         }
@@ -883,6 +1094,9 @@ impl Session {
             return false;
         }
         self.active_page().focus = Some(pressed);
+        if self.download_target().is_some() {
+            return true;
+        }
         self.activate(load, image)
     }
 
@@ -907,6 +1121,9 @@ impl Session {
         let Ok(next) = Url::parse(href, Some(&base)) else {
             return false;
         };
+        if downloads::is_download(next.path()) {
+            return self.take_download(&next, load);
+        }
         let mut page = Page::new();
         if !page.navigate_with(next, load, image) {
             return false;
@@ -987,6 +1204,21 @@ fn element_by_index(nodes: Children<'_>, index: usize) -> Option<Element<'_>> {
         }
     }
     None
+}
+
+fn enclosing_link<'a>(element: &Element<'a>) -> Option<Element<'a>> {
+    let mut current = element.parent();
+    loop {
+        match current {
+            Parent::Document => return None,
+            Parent::Element(parent) => {
+                if parent.name() == "a" && parent.href().is_some() {
+                    return Some(parent);
+                }
+                current = parent.parent();
+            }
+        }
+    }
 }
 
 fn enclosing_form<'a>(element: &Element<'a>) -> Option<Element<'a>> {

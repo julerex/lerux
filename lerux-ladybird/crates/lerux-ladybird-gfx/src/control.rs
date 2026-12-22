@@ -116,6 +116,8 @@ pub struct ControlPage {
     pub bar_label: [[u8; 16]; 4],
     /// Bit 0 is the find bar. Bits 8-15 are the match index. Bits 16-23 are the count.
     pub find: u32,
+    /// How many in-memory downloads the button lists.
+    pub downloads: u32,
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
@@ -135,6 +137,7 @@ const _: () = assert!(
             + 4
             + 4
             + 16 * 4
+            + 4
             + 4
 );
 

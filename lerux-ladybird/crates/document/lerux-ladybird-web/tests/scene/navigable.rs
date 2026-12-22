@@ -1,7 +1,7 @@
 use lerux_ladybird_gfx::{Bitmap, Color, FRAME_BYTES};
 use lerux_ladybird_html::{Children, Document, Node};
 use lerux_ladybird_url::Url;
-use lerux_ladybird_web::{Page, Session};
+use lerux_ladybird_web::{Page, Raster, Session};
 
 const FIRST: &str = "<!DOCTYPE html><html><head><title>one</title></head><body><p><a href=\"second.html\">go</a></p></body></html>";
 const SECOND: &str = "<!DOCTYPE html><html><head><title>two</title></head><body><p>top</p><p id=mark>later</p></body></html>";
@@ -478,6 +478,182 @@ fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
         session.visit(1),
         Some(("https://host:8443/a.html#mark", "scripted"))
     );
+}
+
+#[test]
+fn a_binary_retry_records_bytes_that_are_not_utf8() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.navigate(url("https://host:8443/file.bin"), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 0, true)));
+    assert!(session.retry_download(0, |_| Some(vec![0xff, 0xfe, 0x00, 0x80])));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+}
+
+#[test]
+fn a_download_stays_in_memory_and_a_retry_replaces_a_failure() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.navigate(url("https://host:8443/file.bin"), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 0, true)));
+    assert_eq!(session.document().title_text(), "a");
+    assert!(session.retry_download(0, |_| Some(b"abcd".to_vec())));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.download_count(), 1);
+}
+
+#[test]
+fn a_form_download_keeps_the_submitted_fields() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/form.html"), |_| {
+        Some("<title>form</title><form action=\"/file.bin\"><input name=q value=x><input type=submit></form>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert_eq!(next.path(), "/file.bin");
+            assert_eq!(next.query(), Some("q=x"));
+            Some("abcd".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "form");
+}
+
+#[test]
+fn a_failed_post_download_retries_with_the_same_body() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/form.html"), |_| {
+        Some("<title>form</title><form method=post action=\"/file.bin\"><input name=q value=x><input type=submit></form>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert_eq!(next.body, Some("q=x"));
+            None
+        },
+        |_| None,
+    ));
+    assert_eq!(session.download(0), Some(("file.bin", 0, true)));
+    assert!(session.retry_download(0, |next| {
+        assert_eq!(next.body, Some("q=x"));
+        Some(b"abcd".to_vec())
+    }));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+}
+
+#[test]
+fn an_image_download_link_records_the_file() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<title>pic</title><a href=\"/file.bin\"><img src=\"/grid.png\"></a>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_click_on_an_image_download_link_records_the_file() {
+    let mut session = Session::new();
+    assert!(session.navigate_with(
+        url("https://host:8443/pic.html"),
+        |_| Some("<title>pic</title><a href=\"/file.bin\"><img src=\"/grid.png\"></a>".into()),
+        |_| Some(Raster {
+            width: 16,
+            height: 16,
+            pixels: vec![0; 16 * 16 * 4],
+        }),
+    ));
+    assert!(!session.pointer(10, 10, true, |_| None, |_| None));
+    assert!(session.pointer(10, 10, false, |_| Some("abcd".into()), |_| None));
+    let (target, body) = session.download_ask().expect("download");
+    assert!(body.is_none());
+    assert!(session.take_download_post(&target, None, Some(b"abcd")));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_click_on_block_download_link_text_records_the_file() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: block }</style><title>pic</title></head><body><a href=\"/file.bin\">save</a></body></html>".into())
+    }));
+    assert!(!session.pointer(10, 10, true, |_| None, |_| None));
+    assert!(session.pointer(10, 10, false, |_| Some("abcd".into()), |_| None));
+    let (target, body) = session.download_ask().expect("download");
+    assert!(body.is_none());
+    assert_eq!(target.path(), "/file.bin");
+    assert!(session.take_download_post(&target, None, Some(b"abcd")));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_block_download_link_keeps_visible_text_when_its_image_is_hidden() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: block } img { display: none }</style><title>pic</title></head><body><a href=\"/file.bin\">save<img src=\"/grid.png\"></a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_flex_download_link_ignores_unpainted_direct_text() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: flex }</style><title>pic</title></head><body><a href=\"/file.bin\">save</a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.download_ask().is_none());
+    assert!(!session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download_count(), 0);
+}
+
+#[test]
+fn a_flex_item_download_link_keeps_its_direct_text() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>.row { display: flex } a { display: flex }</style><title>pic</title></head><body><div class=row><a href=\"/file.bin\">save</a></div></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+}
+
+#[test]
+fn a_block_download_link_with_only_a_hidden_image_does_not_record() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: block } img { display: none }</style><title>pic</title></head><body><a href=\"/file.bin\"><img src=\"/grid.png\"></a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.download_ask().is_none());
+    assert!(!session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download_count(), 0);
+}
+
+#[test]
+fn a_hidden_image_download_link_does_not_record() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: none }</style><title>pic</title></head><body><a href=\"/file.bin\"><img src=\"/grid.png\"></a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.download_ask().is_none());
+    assert!(!session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download_count(), 0);
+    assert_eq!(session.document().title_text(), "pic");
 }
 
 #[test]

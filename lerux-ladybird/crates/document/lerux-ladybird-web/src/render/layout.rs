@@ -68,7 +68,8 @@ impl<'d> StyledDocument<'d> {
     pub fn layout_with(&self, images: &[(usize, i32, i32)]) -> LayoutTree<'_, 'd> {
         let width = as_i32(FRAME_WIDTH);
         let height = as_i32(FRAME_HEIGHT);
-        let (children, _) = layout_contents(self.children(), 0, 0, width, Color::BLACK, images);
+        let (children, _) =
+            layout_contents(self.children(), 0, 0, width, Color::BLACK, images, None);
         LayoutTree {
             frame: Rect::new(0, 0, width, height),
             children,
@@ -210,8 +211,9 @@ fn layout_contents<'s, 'd>(
     content_width: i32,
     color: Color,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> (Vec<LayoutBox<'s, 'd>>, i32) {
-    let pieces = pieces(nodes, color, None, None);
+    let pieces = pieces(nodes, color, link, None);
     if pieces.iter().any(Piece::is_block) {
         place_blocks(
             &block_flows(&pieces),
@@ -219,6 +221,7 @@ fn layout_contents<'s, 'd>(
             content_y,
             content_width,
             images,
+            link,
         )
     } else {
         layout_lines(&inline_texts(&pieces), content_x, content_y)
@@ -327,13 +330,14 @@ fn place_blocks<'s, 'd>(
     content_y: i32,
     content_width: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> (Vec<LayoutBox<'s, 'd>>, i32) {
     let mut children = Vec::new();
     let mut border_bottom = content_y;
     let mut previous_margin = None;
     for flow in flows {
         let border_y = border_bottom + collapse(previous_margin, margin_top(flow));
-        let placed = place_flow(flow, content_x, border_y, content_width, images);
+        let placed = place_flow(flow, content_x, border_y, content_width, images, link);
         border_bottom = bottom(&placed.layout);
         previous_margin = Some(placed.margin_bottom);
         children.push(placed.layout);
@@ -371,10 +375,13 @@ fn place_flow<'s, 'd>(
     border_y: i32,
     content_width: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> Placed<'s, 'd> {
     match flow {
         Flow::Inlines(texts) => place_anonymous(texts, content_x, border_y, content_width),
-        Flow::Block(element) => place_block(element, content_x, border_y, content_width, images),
+        Flow::Block(element) => {
+            place_block(element, content_x, border_y, content_width, images, link)
+        }
     }
 }
 
@@ -384,9 +391,10 @@ fn place_block<'s, 'd>(
     border_y: i32,
     containing_width: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> Placed<'s, 'd> {
     let border_x = content_x + element.style().margin().left;
-    let block = layout_block(element, border_x, border_y, containing_width, images);
+    let block = layout_block(element, border_x, border_y, containing_width, images, link);
     Placed {
         margin_bottom: element.style().margin().bottom,
         layout: LayoutBox::Block(block),
@@ -419,18 +427,28 @@ fn image_size(images: &[(usize, i32, i32)], index: usize) -> (i32, i32) {
 /// HTML's default iframe height, in CSS pixels. The frame is shorter, so paint clips it.
 const IFRAME_HEIGHT: i32 = 150;
 
+fn link_for(element: &StyledElement<'_>, inherited: Option<usize>) -> Option<usize> {
+    if element.element().name() == "a" && element.element().href().is_some() {
+        Some(element.element().index())
+    } else {
+        inherited
+    }
+}
+
 fn layout_block<'s, 'd>(
     element: &'s StyledElement<'d>,
     border_x: i32,
     border_y: i32,
     containing_width: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> BlockBox<'s, 'd> {
+    let link = link_for(element, link);
     if element.style().display() == Display::Flex {
-        return layout_flex(element, border_x, border_y, containing_width, images);
+        return layout_flex(element, border_x, border_y, containing_width, images, link);
     }
     if element.style().display() == Display::Grid {
-        return layout_grid(element, border_x, border_y, containing_width, images);
+        return layout_grid(element, border_x, border_y, containing_width, images, link);
     }
     if element.element().name() == "img" {
         let (width, height) = image_size(images, element.element().index());
@@ -450,6 +468,7 @@ fn layout_block<'s, 'd>(
         content_width,
         element.style().color(),
         images,
+        link,
     );
     if element.element().name() == "iframe" {
         inner = inner.max(IFRAME_HEIGHT);
@@ -473,6 +492,7 @@ fn layout_flex<'s, 'd>(
     border_y: i32,
     containing_width: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> BlockBox<'s, 'd> {
     let padding = padding_px(element.style().padding());
     let content = content_width(element.style(), containing_width);
@@ -488,7 +508,7 @@ fn layout_flex<'s, 'd>(
             continue;
         }
         cursor += item.style().margin().left;
-        let block = layout_shrink(item, cursor, y, images);
+        let block = layout_shrink(item, cursor, y, images, link_for(item, link));
         cursor += block.rect().width + item.style().margin().right;
         row_height = row_height.max(block.rect().height);
         children.push(LayoutBox::Block(block));
@@ -512,21 +532,22 @@ fn layout_grid<'s, 'd>(
     border_y: i32,
     containing_width: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> BlockBox<'s, 'd> {
     let padding = padding_px(element.style().padding());
     let content = content_width(element.style(), containing_width);
     let columns = grid_columns(element.style().columns());
     let column_width = content / i32::try_from(columns).unwrap_or(1);
     let items = grid_items(element);
-    let heights = grid_heights(&items, column_width, images);
+    let heights = grid_heights(&items, column_width, images, link);
     let (children, bottom) = place_grid(
         &items,
         &heights,
         columns,
         column_width,
-        border_x + padding.left,
-        border_y + padding.top,
+        (border_x + padding.left, border_y + padding.top),
         images,
+        link,
     );
     BlockBox {
         element: element.element(),
@@ -563,10 +584,15 @@ fn grid_heights(
     items: &[&StyledElement<'_>],
     column_width: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> Vec<i32> {
     items
         .iter()
-        .map(|item| layout_block(item, 0, 0, column_width, images).rect().height)
+        .map(|item| {
+            layout_block(item, 0, 0, column_width, images, link_for(item, link))
+                .rect()
+                .height
+        })
         .collect()
 }
 
@@ -575,24 +601,25 @@ fn place_grid<'s, 'd>(
     heights: &[i32],
     columns: usize,
     column_width: i32,
-    origin_x: i32,
-    origin_y: i32,
+    origin: (i32, i32),
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> (Vec<LayoutBox<'s, 'd>>, i32) {
     let mut children = Vec::new();
-    let mut y = origin_y;
+    let mut y = origin.1;
     let mut start = 0;
     while start < items.len() {
         let end = (start + columns).min(items.len());
         let row_height = heights[start..end].iter().copied().max().unwrap_or(0);
         for (column, item) in items[start..end].iter().enumerate() {
-            let x = origin_x + i32::try_from(column).unwrap_or(0) * column_width;
+            let x = origin.0 + i32::try_from(column).unwrap_or(0) * column_width;
             children.push(LayoutBox::Block(layout_block(
                 item,
                 x,
                 y,
                 column_width,
                 images,
+                link_for(item, link),
             )));
         }
         y += row_height;
@@ -606,9 +633,10 @@ fn layout_shrink<'s, 'd>(
     border_x: i32,
     border_y: i32,
     images: &[(usize, i32, i32)],
+    link: Option<usize>,
 ) -> BlockBox<'s, 'd> {
     if element.element().name() == "img" {
-        return layout_block(element, border_x, border_y, 0, images);
+        return layout_block(element, border_x, border_y, 0, images, link);
     }
     let padding = padding_px(element.style().padding());
     let content_x = border_x + padding.left;
@@ -620,6 +648,7 @@ fn layout_shrink<'s, 'd>(
         0,
         element.style().color(),
         images,
+        link,
     );
     let content_width = ink_width(&probe, content_x).max(0);
     let (children, inner) = layout_contents(
@@ -629,6 +658,7 @@ fn layout_shrink<'s, 'd>(
         content_width,
         element.style().color(),
         images,
+        link,
     );
     BlockBox {
         element: element.element(),

@@ -294,6 +294,17 @@ fn on_key(byte: u8) {
     }
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     redraw();
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    {
+        let mut address = [0u8; CMD_CAP];
+        let len = {
+            let line = address_line();
+            let len = line.len.min(CMD_CAP);
+            address[..len].copy_from_slice(&line.bytes[..len]);
+            len
+        };
+        let _ = show_tabs(&address[..len]);
+    }
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]

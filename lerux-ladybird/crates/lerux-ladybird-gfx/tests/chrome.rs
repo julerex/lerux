@@ -132,6 +132,7 @@ fn hiding_the_bar_clears_the_rows_under_the_page() {
         &page,
         b"",
         &hidden,
+        &popup_closed(),
         &bar_closed()
     ));
     let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");

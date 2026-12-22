@@ -260,7 +260,7 @@ fn show_paint() {
     }
     adopt_location();
     let mut address = [0u8; CMD_CAP];
-    let address_len = copy_shown(&mut address);
+    let address_len = shown_line(&mut address);
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     show_tabs(&address[..address_len]);
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -274,7 +274,7 @@ fn show_paint() {
 }
 
 fn on_key(byte: u8) {
-    if !ladybird_menu().is_open() && take_pointer(byte) {
+    if !ladybird_menu().is_open() && !star().on && take_pointer(byte) {
         return;
     }
     let mut navigate = [0u8; CMD_CAP];
@@ -297,17 +297,27 @@ fn on_key(byte: u8) {
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     redraw();
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
-    if navigate_len == 0 && key.is_none() {
+    if star().on || (navigate_len == 0 && key.is_none()) {
         let mut address = [0u8; CMD_CAP];
-        let len = copy_shown(&mut address);
+        let len = shown_line(&mut address);
         let _ = show_tabs(&address[..len]);
     }
+}
+
+fn shown_line(address: &mut [u8; CMD_CAP]) -> usize {
+    if star().on {
+        let edit = star();
+        let len = edit.len.min(CMD_CAP);
+        address[..len].copy_from_slice(&edit.bytes[..len]);
+        return len;
+    }
+    copy_shown(address)
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn redraw() {
     let mut address = [0u8; CMD_CAP];
-    let len = copy_shown(&mut address);
+    let len = shown_line(&mut address);
     show_tabs(&address[..len]);
 }
 
@@ -661,6 +671,7 @@ fn chrome_byte(
     cmd: &mut u32,
 ) -> bool {
     if byte == 0x13 {
+        BAR_FOLLOW.store(false, Ordering::Relaxed);
         star_begin();
         *key = Some(0x13);
         return true;

@@ -678,6 +678,13 @@ fn chrome_byte(
         *key = Some(byte);
         return true;
     }
+    // The title editor owns the keys, so the menu cannot open a tab under it.
+    if star_edit(byte, navigate, navigate_len) {
+        if *navigate_len > 0 {
+            *cmd = CMD_BOOKMARK;
+        }
+        return true;
+    }
     if byte == 0x01 || ladybird_menu().is_open() {
         if ladybird_menu().key(byte) == MenuAction::NewTab {
             *key = Some(0x14);
@@ -689,15 +696,14 @@ fn chrome_byte(
         *key = Some(0x13);
         return true;
     }
-    if byte == 0x05 && !address_line().focused && !star().on {
+    if byte == 0x05
+        && !address_line().focused
+        && !star().on
+        && ladybird_menu().show_bar()
+        && control_page().bar_n > 0
+    {
         BAR_FOLLOW.store(true, Ordering::Relaxed);
         *key = Some(0x05);
-        return true;
-    }
-    if star_edit(byte, navigate, navigate_len) {
-        if *navigate_len > 0 {
-            *cmd = CMD_BOOKMARK;
-        }
         return true;
     }
     false

@@ -856,7 +856,7 @@ fn tls_xh(
     sockets
         .connect(fd, addr, port)
         .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Connect))?;
-    let mut session = Box::new(open_session(name).map_err(|()| lerux_xh::DeskErr::Tls)?);
+    let mut session = Box::new(open_session(name).map_err(|()| lerux_xh::DeskErr::Session)?);
     let mut raw = Vec::new();
     let mut requested = false;
     for _ in 0..4096 {
@@ -882,11 +882,11 @@ fn desk_step(
     raw: &mut Vec<u8>,
     requested: &mut bool,
 ) -> Result<(), lerux_xh::DeskErr> {
-    match session.drive().map_err(|_| lerux_xh::DeskErr::Tls)? {
+    match session.drive().map_err(|_| lerux_xh::DeskErr::Rustls)? {
         Status::WantSend => desk_send(session, sockets, fd),
         Status::WantRecv => desk_feed(session, sockets, fd),
         Status::Connected => desk_connected(session, sockets, fd, request, raw, requested),
-        Status::Closed => Err(lerux_xh::DeskErr::Tls),
+        Status::Closed => Err(lerux_xh::DeskErr::Closed),
     }
 }
 
@@ -907,7 +907,7 @@ fn desk_connected(
     if !*requested {
         session
             .write_plain(request)
-            .map_err(|_| lerux_xh::DeskErr::Tls)?;
+            .map_err(|_| lerux_xh::DeskErr::Rustls)?;
         *requested = true;
     }
     if session.has_outgoing() {
@@ -925,7 +925,7 @@ fn desk_send(
     let pending = session.take_outgoing();
     sockets
         .send(fd, &pending)
-        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Tls))?;
+        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Io))?;
     Ok(())
 }
 
@@ -938,9 +938,9 @@ fn desk_feed(
     let mut buf = [0u8; 512];
     let n = sockets
         .recv(fd, &mut buf)
-        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Tls))?;
+        .map_err(|err| desk_sock(err, lerux_xh::DeskErr::Io))?;
     if n == 0 {
-        return Err(lerux_xh::DeskErr::Tls);
+        return Err(lerux_xh::DeskErr::Peer);
     }
     session.feed_incoming(&buf[..n]);
     Ok(())

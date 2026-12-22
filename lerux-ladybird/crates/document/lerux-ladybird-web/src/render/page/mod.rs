@@ -447,13 +447,15 @@ impl Page {
         text.element_index() == Some(index)
     }
 
-    /// An image child paints a box the text-line hit does not cover.
+    /// Visible text or an image paints a box the text-line hit does not cover.
     ///
-    /// `display: none` on the link, an ancestor, or the image leaves no box.
+    /// A block, flex, or grid anchor does not tag its text with the link index,
+    /// so `hit_is_link` misses that text. `display: none` on the link, an
+    /// ancestor, the text, or the image leaves no box.
     fn link_paints_box(&self, index: usize) -> bool {
         let sheet = author_sheet(&self.document);
         let styled = StyledDocument::new(&self.document, &sheet);
-        displayed_image(styled.children(), index)
+        displayed_link(styled.children(), index)
     }
 
     /// The focused link, or the link that contains the focused element.
@@ -466,7 +468,7 @@ impl Page {
     }
 }
 
-fn displayed_image(children: &[StyledNode<'_>], index: usize) -> bool {
+fn displayed_link(children: &[StyledNode<'_>], index: usize) -> bool {
     children.iter().any(|node| match node {
         StyledNode::Text(_) => false,
         StyledNode::Element(element) => {
@@ -474,19 +476,19 @@ fn displayed_image(children: &[StyledNode<'_>], index: usize) -> bool {
                 return false;
             }
             if element.element().index() == index {
-                return paints_displayed_image(element.children());
+                return paints_displayed_link(element.children());
             }
-            displayed_image(element.children(), index)
+            displayed_link(element.children(), index)
         }
     })
 }
 
-fn paints_displayed_image(children: &[StyledNode<'_>]) -> bool {
+fn paints_displayed_link(children: &[StyledNode<'_>]) -> bool {
     children.iter().any(|node| match node {
-        StyledNode::Text(_) => false,
+        StyledNode::Text(text) => !text.data().is_empty(),
         StyledNode::Element(element) => {
             element.style().display() != Display::None
-                && (element.element().name() == "img" || paints_displayed_image(element.children()))
+                && (element.element().name() == "img" || paints_displayed_link(element.children()))
         }
     })
 }
@@ -668,6 +670,8 @@ impl Session {
     ///
     /// A GET form puts named fields in the query. A POST form keeps those
     /// fields in the body. Ordinary content inside a form is not a download.
+    /// A link activates when its text is the painted hit, or when the link
+    /// itself paints visible text or an image.
     #[must_use]
     pub fn download_ask(&self) -> Option<(Url, Option<String>)> {
         let page = self.active_ref();

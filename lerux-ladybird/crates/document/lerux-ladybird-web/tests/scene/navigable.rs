@@ -569,6 +569,30 @@ fn a_click_on_an_image_download_link_records_the_file() {
 }
 
 #[test]
+fn a_block_download_link_keeps_visible_text_when_its_image_is_hidden() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: block } img { display: none }</style><title>pic</title></head><body><a href=\"/file.bin\">save<img src=\"/grid.png\"></a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
+fn a_block_download_link_with_only_a_hidden_image_does_not_record() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<html><head><style>a { display: block } img { display: none }</style><title>pic</title></head><body><a href=\"/file.bin\"><img src=\"/grid.png\"></a></body></html>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.download_ask().is_none());
+    assert!(!session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download_count(), 0);
+}
+
+#[test]
 fn a_hidden_image_download_link_does_not_record() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/pic.html"), |_| {

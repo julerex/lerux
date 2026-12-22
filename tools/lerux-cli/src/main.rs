@@ -21,7 +21,7 @@ pub(crate) use project::{
     content::{fs_scaffold, install, prog},
     layout::{board, channel_consts, channels},
     policy::{profile, qos_check},
-    report::{analyze, bench, process},
+    report::{analyze, bench, line_hist, process},
     ship::{config_cmd, deploy, github_release},
 };
 pub(crate) use run::{
@@ -177,6 +177,16 @@ enum Commands {
     Diagnose {
         /// Path to serial log, or `-` for stdin.
         path: String,
+    },
+    /// Print a histogram of file size by line count.
+    ///
+    /// Walks the repository and skips `deps/`, `build/`, `target/`, and `.git`
+    /// directories, plus a `.git` file used by a worktree or submodule.
+    /// Binary files (those containing a NUL byte) are omitted.
+    LineHist {
+        /// Directory to walk. Default: the repository root.
+        #[arg(long)]
+        root: Option<PathBuf>,
     },
     TcpEcho {
         #[arg(default_value_t = 18080)]
@@ -481,6 +491,7 @@ fn dispatch(root: &Path, command: Commands) -> Result<()> {
         | Commands::TestAll { .. }
         | Commands::Bench { .. }
         | Commands::Diagnose { .. }
+        | Commands::LineHist { .. }
         | Commands::TcpEcho { .. }
         | Commands::HttpOne { .. }
         | Commands::HttpsOne { .. }
@@ -554,6 +565,9 @@ fn dispatch_host(root: &Path, command: Commands) -> Result<()> {
             check,
         } => bench::run_bench(root, &build_dir, &config, out_dir.as_deref(), check),
         Commands::Diagnose { path } => analyze::analyze_log(&path),
+        Commands::LineHist { root: walk_root } => {
+            line_hist::print_line_hist(walk_root.as_deref().unwrap_or(root))
+        }
         Commands::TcpEcho { port } => tcp_echo::tcp_echo(port),
         Commands::HttpOne { port } => http_one::http_one(port),
         Commands::HttpsOne { port } => https_one::https_one(port),

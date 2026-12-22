@@ -522,8 +522,7 @@ fn publish(session: &Session, failed: bool) {
     page.set_location(location.as_bytes());
     page.set_tabs(tabs, active);
     page.set_nav(session.can_back(), session.can_forward());
-    write_bar(page, session);
-    page.downloads = u32::try_from(session.download_count()).unwrap_or(0);
+    write_chrome(page, session);
     for index in 0..4 {
         page.set_tab_label(index, &labels[index][..lens[index]]);
     }
@@ -567,6 +566,11 @@ fn fill_suggestions(
         keep(url);
     }
     n
+}
+
+fn write_chrome(page: &mut ControlPage, session: &Session) {
+    write_bar(page, session);
+    page.downloads = u32::try_from(session.download_count()).unwrap_or(0);
 }
 
 fn write_bar(page: &mut ControlPage, session: &Session) {

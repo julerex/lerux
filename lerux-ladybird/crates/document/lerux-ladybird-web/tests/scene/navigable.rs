@@ -433,6 +433,26 @@ fn the_bar_lists_a_folder_then_its_page() {
 }
 
 #[test]
+fn a_failed_bar_load_keeps_the_page() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.bookmark_current(None));
+    assert!(session.navigate(url("https://host:8443/b.html"), |_| {
+        Some("<title>b</title>".into())
+    }));
+    let chosen = session.pick_bar(0).expect("page");
+    assert_eq!(chosen, "https://host:8443/a.html");
+    assert!(!session.navigate(url(&chosen), |_| None));
+    assert_eq!(
+        session.url().expect("url").to_string(),
+        "https://host:8443/b.html"
+    );
+    assert_eq!(session.document().title_text(), "b");
+}
+
+#[test]
 fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {

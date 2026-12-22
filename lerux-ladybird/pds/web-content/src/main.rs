@@ -155,6 +155,10 @@ fn on_navigate(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     let Ok(text) = core::str::from_utf8(bytes) else {
         return;
     };
+    load_url(session, queue, text);
+}
+
+fn load_url(session: &mut Session, queue: &mut TaskQueue, text: &str) {
     if prepare(session, text) {
         control_page().nav_err = 0;
         queue.enqueue_paint();
@@ -241,10 +245,7 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
             return true;
         }
         if let Some(url) = session.pick_bar(index) {
-            if prepare(session, &url) {
-                queue.enqueue_paint();
-                drain(session, queue);
-            }
+            load_url(session, queue, &url);
         } else {
             paint_current(session, false);
         }

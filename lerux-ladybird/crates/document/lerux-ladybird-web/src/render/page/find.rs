@@ -99,6 +99,15 @@ impl FindBar {
         self.recount(text);
     }
 
+    /// Recount the current query against `text`. The query stays.
+    ///
+    /// A closed bar is left alone. Call this after the document on screen changes.
+    pub fn refresh(&mut self, text: &[u8]) {
+        if self.open {
+            self.recount(text);
+        }
+    }
+
     fn recount(&mut self, text: &[u8]) {
         self.total = 0;
         if self.query.is_empty() {

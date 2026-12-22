@@ -27,6 +27,26 @@ fn find_counts_matches_and_moves() {
 }
 
 #[test]
+fn find_recounts_after_the_document_changes() {
+    let first = Document::parse("<p>Ab ab</p>");
+    let second = Document::parse("<p>zz</p>");
+    let mut bar = FindBar::new();
+    bar.toggle_open();
+    let text = visible_text(&first);
+    for byte in b"ab" {
+        bar.push(*byte, &text);
+    }
+    assert_eq!(bar.count(), (1, 2));
+    bar.next();
+    assert_eq!(bar.count(), (2, 2));
+    bar.refresh(&visible_text(&second));
+    assert_eq!(bar.query(), b"ab");
+    assert_eq!(bar.count(), (0, 0));
+    bar.refresh(&visible_text(&first));
+    assert_eq!(bar.count(), (1, 2));
+}
+
+#[test]
 fn find_skips_text_the_page_hides() {
     let document = Document::parse(
         "<html><head><title>secret</title><style>p.hide { display: none }</style></head><body><p class=hide>secret</p><p>shown</p></body></html>",

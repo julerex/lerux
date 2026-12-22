@@ -99,11 +99,18 @@ impl Memory {
     #[must_use]
     pub fn bar_row(&self, open: Option<&str>, index: usize) -> Option<(bool, &str, &str)> {
         if let Some(folder) = open {
+            if index == 0 {
+                let name = self
+                    .bookmarks
+                    .iter()
+                    .find_map(|mark| mark.folder.as_deref().filter(|name| *name == folder))?;
+                return Some((true, "", name));
+            }
             return self
                 .bookmarks
                 .iter()
                 .filter(|mark| mark.folder.as_deref() == Some(folder))
-                .nth(index)
+                .nth(index - 1)
                 .map(|mark| (false, mark.url.as_str(), mark.title.as_str()));
         }
         let mut folders = [""; 4];

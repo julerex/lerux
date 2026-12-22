@@ -1443,6 +1443,14 @@ fn place_page(scanout: &mut [u8], page: &[u8], tabs: &TabPaint<'_>, bar: &BarPai
             return false;
         };
         paint_bar(&mut bitmap, bar);
+    } else {
+        let stride = usize::try_from(FRAME_WIDTH).unwrap_or(0).saturating_mul(4);
+        let start = usize::try_from(ADDRESS_ROWS + FRAME_HEIGHT)
+            .unwrap_or(0)
+            .saturating_mul(stride);
+        if let Some(tail) = scanout.get_mut(start..) {
+            tail.fill(0xff);
+        }
     }
     true
 }

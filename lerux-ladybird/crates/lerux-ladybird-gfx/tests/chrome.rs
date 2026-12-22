@@ -99,3 +99,45 @@ fn the_bar_sits_under_the_toolbar_and_the_page_moves_down() {
         Some(Color::BLACK)
     );
 }
+
+#[test]
+fn hiding_the_bar_clears_the_rows_under_the_page() {
+    let mut page = vec![0xff; FRAME_BYTES];
+    page[..4].copy_from_slice(&Color::BLACK.to_bytes());
+    let mut scanout = vec![0; SCANOUT_BYTES];
+    let shown = TabPaint {
+        count: 1,
+        active: 0,
+        titles: [b"lerux", b"", b"", b""],
+        can_back: false,
+        can_forward: false,
+        menu: 4,
+    };
+    let bar = lerux_ladybird_gfx::BarPaint {
+        labels: [b"lerux", b"", b"", b""],
+        count: 1,
+        folder_bits: 0,
+    };
+    assert!(paint_chrome(
+        &mut scanout,
+        &page,
+        b"",
+        &shown,
+        &popup_closed(),
+        &bar
+    ));
+    let hidden = TabPaint { menu: 0, ..shown };
+    assert!(paint_chrome(
+        &mut scanout,
+        &page,
+        b"",
+        &hidden,
+        &bar_closed()
+    ));
+    let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");
+    assert_eq!(view.pixel(0, 75), Some(Color::BLACK));
+    assert_eq!(
+        view.pixel(0, i32::try_from(ADDRESS_ROWS + FRAME_HEIGHT).unwrap_or(0)),
+        Some(Color::WHITE)
+    );
+}

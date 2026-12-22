@@ -681,7 +681,11 @@ impl Session {
             .bar_row(index)
             .map(|(folder, url, name)| (folder, String::from(url), String::from(name)))?;
         if row.0 {
-            self.open_folder = Some(row.2);
+            if self.open_folder.as_deref() == Some(row.2.as_str()) {
+                self.open_folder = None;
+            } else {
+                self.open_folder = Some(row.2);
+            }
             return None;
         }
         if row.1.is_empty() {

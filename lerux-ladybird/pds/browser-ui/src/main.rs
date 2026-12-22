@@ -17,7 +17,7 @@ mod gpu;
 use core::mem::MaybeUninit;
 use core::{
     cell::UnsafeCell,
-    sync::atomic::{fence, Ordering},
+    sync::atomic::{fence, AtomicBool, Ordering},
 };
 
 use sel4_microkit::{protection_domain, Channel, ChannelSet, Handler, Infallible};
@@ -651,6 +651,8 @@ fn star() -> &'static mut StarEdit {
     unsafe { &mut *STAR.0.get() }
 }
 
+static BAR_FOLLOW: AtomicBool = AtomicBool::new(false);
+
 fn chrome_byte(
     byte: u8,
     navigate: &mut [u8],
@@ -663,7 +665,12 @@ fn chrome_byte(
         *key = Some(0x13);
         return true;
     }
-    if byte == 0x05 {
+    if BAR_FOLLOW.swap(false, Ordering::Relaxed) {
+        *key = Some(byte);
+        return true;
+    }
+    if byte == 0x05 && !address_line().focused && !star().on && !ladybird_menu().is_open() {
+        BAR_FOLLOW.store(true, Ordering::Relaxed);
         *key = Some(0x05);
         return true;
     }

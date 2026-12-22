@@ -418,8 +418,17 @@ fn the_bar_lists_a_folder_then_its_page() {
     );
     assert!(session.pick_bar(1).is_none());
     assert_eq!(
-        session.bar_row(0).map(|(_, url, name)| (url, name)),
+        session.bar_row(0).map(|(folder, _, name)| (folder, name)),
+        Some((true, "later"))
+    );
+    assert_eq!(
+        session.bar_row(1).map(|(_, url, name)| (url, name)),
         Some(("https://host:8443/b.html", "bee"))
+    );
+    assert!(session.pick_bar(0).is_none());
+    assert_eq!(
+        session.bar_row(0).map(|(folder, _, name)| (folder, name)),
+        Some((false, "a"))
     );
 }
 

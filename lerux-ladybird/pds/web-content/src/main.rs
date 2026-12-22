@@ -326,7 +326,7 @@ fn take_focused_download(session: &mut Session) -> bool {
         return false;
     };
     let bytes = fetch_bytes(&url, body.as_deref());
-    session.take_download_bytes(&url, bytes.as_deref());
+    session.take_download_post(&url, body.as_deref(), bytes.as_deref());
     true
 }
 

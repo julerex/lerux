@@ -590,16 +590,28 @@ impl Session {
         let name = url.path().rsplit('/').next().unwrap_or("file");
         let failed = got.is_none();
         let size = got.as_ref().map_or(0, String::len);
-        self.downloads.record(name, &url.to_string(), size, failed);
+        self.downloads
+            .record(name, &url.to_string(), body, size, failed);
         true
     }
 
     /// Record a download from raw bytes. A missing body is a failure.
     pub fn take_download_bytes(&mut self, url: &Url, body: Option<&[u8]>) -> bool {
+        self.take_download_post(url, None, body)
+    }
+
+    /// Record a download and keep POST fields for a later retry.
+    pub fn take_download_post(
+        &mut self,
+        url: &Url,
+        post: Option<&str>,
+        body: Option<&[u8]>,
+    ) -> bool {
         let name = url.path().rsplit('/').next().unwrap_or("file");
         let failed = body.is_none();
         let size = body.map_or(0, <[u8]>::len);
-        self.downloads.record(name, &url.to_string(), size, failed);
+        self.downloads
+            .record(name, &url.to_string(), post, size, failed);
         true
     }
 
@@ -619,6 +631,9 @@ impl Session {
         let index = page.focus?;
         let base = page.url()?;
         if let Some(href) = page.link_href(index) {
+            if !page.hit_is_link(index) {
+                return None;
+            }
             let url = Url::parse(&href, Some(base)).ok()?;
             return super::downloads::is_download(url.path()).then_some((url, None));
         }
@@ -674,9 +689,10 @@ impl Session {
         let Ok(url) = Url::parse(&text, None) else {
             return false;
         };
+        let post = self.downloads.get(index).and_then(|item| item.body.clone());
         let body = load(Fetch {
             url: &url,
-            body: None,
+            body: post.as_deref(),
         });
         let failed = body.is_none();
         let size = body.as_ref().map_or(0, String::len);

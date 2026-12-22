@@ -10,6 +10,8 @@ const CAP: usize = 8;
 pub struct Download {
     pub name: String,
     pub url: String,
+    /// POST fields kept for a retry. [`None`] is a GET.
+    pub body: Option<String>,
     pub size: usize,
     pub failed: bool,
 }
@@ -44,13 +46,14 @@ impl Downloads {
     }
 
     /// Record a finished or failed download. The oldest drops at eight.
-    pub fn record(&mut self, name: &str, url: &str, size: usize, failed: bool) {
+    pub fn record(&mut self, name: &str, url: &str, body: Option<&str>, size: usize, failed: bool) {
         if self.items.len() >= CAP {
             self.items.remove(0);
         }
         self.items.push(Download {
             name: String::from(name),
             url: String::from(url),
+            body: body.map(String::from),
             size,
             failed,
         });

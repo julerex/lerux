@@ -480,6 +480,12 @@ impl Session {
         self.active_ref().document()
     }
 
+    /// Loaded iframe document on the active tab, when the child fetch succeeded.
+    #[must_use]
+    pub fn child_document(&self) -> Option<&Document> {
+        self.active_ref().child.as_ref()
+    }
+
     pub fn document_mut(&mut self) -> &mut Document {
         self.active_page().document_mut()
     }

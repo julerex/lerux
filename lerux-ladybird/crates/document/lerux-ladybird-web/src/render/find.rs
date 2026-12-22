@@ -4,7 +4,9 @@
 
 use alloc::vec::Vec;
 
-use lerux_ladybird_html::{Document, Node};
+use lerux_ladybird_html::Document;
+
+use crate::{Display, StyleSheet, StyledDocument, StyledNode};
 
 /// Byte search of `text`. `case` keeps ASCII case.
 pub struct FindBar {
@@ -121,23 +123,43 @@ impl FindBar {
     }
 }
 
-/// Text the page paints. `title`, `script`, and `style` are left out.
+/// Text the page paints. `display: none` boxes, including `head`, are left out.
+///
+/// When `hide_iframe` is set, fallback text inside an `iframe` is left out
+/// because a loaded child document covers that box.
 #[must_use]
 pub fn visible_text(document: &Document) -> Vec<u8> {
+    visible_text_with(document, false)
+}
+
+/// [`visible_text`], optionally hiding iframe fallback text.
+#[must_use]
+pub fn visible_text_with(document: &Document, hide_iframe: bool) -> Vec<u8> {
+    let sheet = match StyleSheet::parse(&document.embedded_style()) {
+        Ok(sheet) => sheet,
+        Err(_) => match StyleSheet::parse("") {
+            Ok(sheet) => sheet,
+            Err(_) => return Vec::new(),
+        },
+    };
+    let styled = StyledDocument::new(document, &sheet);
     let mut out = Vec::new();
-    walk(document.children(), &mut out);
+    walk(styled.children(), &mut out, hide_iframe);
     out
 }
 
-fn walk(children: lerux_ladybird_html::Children<'_>, out: &mut Vec<u8>) {
+fn walk(children: &[StyledNode<'_>], out: &mut Vec<u8>, hide_iframe: bool) {
     for child in children {
         match child {
-            Node::Text(text) => out.extend_from_slice(text.data().as_bytes()),
-            Node::Element(element) => {
-                if matches!(element.name(), "title" | "script" | "style") {
+            StyledNode::Text(text) => out.extend_from_slice(text.data().as_bytes()),
+            StyledNode::Element(element) => {
+                if element.style().display() == Display::None {
                     continue;
                 }
-                walk(element.children(), out);
+                if hide_iframe && element.element().name() == "iframe" {
+                    continue;
+                }
+                walk(element.children(), out, hide_iframe);
             }
         }
     }

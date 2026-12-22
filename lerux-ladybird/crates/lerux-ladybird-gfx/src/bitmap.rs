@@ -35,14 +35,17 @@ pub const TOOLBAR_PX: u32 = 40;
 /// Chrome above the page: the tab strip, then the toolbar.
 pub const ADDRESS_ROWS: u32 = TAB_STRIP_PX + TOOLBAR_PX;
 
-/// Page height plus the chrome band.
-pub const SCANOUT_HEIGHT: u32 = FRAME_HEIGHT + ADDRESS_ROWS;
+/// Bookmarks bar height from Ladybird's Quiet chrome.
+pub const BAR_PX: u32 = 30;
+
+/// Page height, the chrome band, and room for the bookmarks bar.
+pub const SCANOUT_HEIGHT: u32 = FRAME_HEIGHT + ADDRESS_ROWS + BAR_PX;
 
 /// Bytes of the chrome band. `320 * 75 * 4`.
 pub const ADDRESS_BYTES: usize = 320 * 75 * 4;
 
-/// Graphics client buffer for the page and the address line.
-pub const SCANOUT_BYTES: usize = FRAME_BYTES + ADDRESS_BYTES;
+/// Graphics client buffer for the page, the address line, and the bar slot.
+pub const SCANOUT_BYTES: usize = FRAME_BYTES + ADDRESS_BYTES + 320 * 30 * 4;
 
 /// Serial spelling of one sampled pixel. Fifteen bytes: `pixel `, eight
 /// lowercase hex digits, and a newline.
@@ -994,8 +997,8 @@ impl Color {
 
 const _: () = assert!(FRAME_BYTES == 320 * 64 * 4);
 const _: () = assert!(FRAME_BYTES.is_multiple_of(0x1000));
-const _: () = assert!(SCANOUT_BYTES == 0x2_B700);
-const _: () = assert!(SCANOUT_BYTES == FRAME_BYTES + ADDRESS_BYTES);
+const _: () = assert!(SCANOUT_BYTES == 0x3_4D00);
+const _: () = assert!(SCANOUT_BYTES == FRAME_BYTES + ADDRESS_BYTES + 320 * 30 * 4);
 
 /// A rectangle in pixel coordinates. A non-positive size covers nothing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1206,17 +1209,40 @@ pub const fn popup_closed() -> PopupPaint<'static> {
     }
 }
 
+/// Names on the bookmarks bar. `folder_bits` bit N marks a folder.
+pub struct BarPaint<'a> {
+    /// Visible names, at most four.
+    pub labels: [&'a [u8]; 4],
+    /// How many labels are shown.
+    pub count: u32,
+    /// Bit N is set when that label is a folder.
+    pub folder_bits: u8,
+}
+
+/// An empty bookmarks bar.
+#[must_use]
+pub const fn bar_closed() -> BarPaint<'static> {
+    BarPaint {
+        labels: [b"", b"", b"", b""],
+        count: 0,
+        folder_bits: 0,
+    }
+}
+
 /// Paint the chrome band and copy `page` beneath it.
 ///
 /// `address` is drawn in the toolbar. The tab strip shows `tabs`. A non-empty
-/// `popup` covers the top of the page. Missing glyphs are skipped. Returns
-/// false when `scanout` cannot hold the band plus the page.
+/// `popup` covers the top of the page. A bookmarks bar, when `bar.count` is
+/// non-zero and the menu bit says to show it, sits under the toolbar and the
+/// page moves down. Missing glyphs are skipped. Returns false when `scanout`
+/// cannot hold the band plus the page.
 pub fn paint_chrome(
     scanout: &mut [u8],
     page: &[u8],
     address: &[u8],
     tabs: &TabPaint<'_>,
     popup: &PopupPaint<'_>,
+    bar: &BarPaint<'_>,
 ) -> bool {
     {
         let Some(mut bitmap) = Bitmap::new(scanout, FRAME_WIDTH, FRAME_HEIGHT + ADDRESS_ROWS)
@@ -1242,7 +1268,7 @@ pub fn paint_chrome(
             }
         }
     }
-    if !copy_page(scanout, page) {
+    if !place_page(scanout, page, tabs, bar) {
         return false;
     }
     let Some(mut bitmap) = Bitmap::new(scanout, FRAME_WIDTH, FRAME_HEIGHT + ADDRESS_ROWS) else {
@@ -1400,14 +1426,65 @@ fn paint_tabs(bitmap: &mut Bitmap<'_>, width: i32, tabs: &TabPaint<'_>) {
     }
 }
 
-fn copy_page(dest: &mut [u8], page: &[u8]) -> bool {
+fn place_page(scanout: &mut [u8], page: &[u8], tabs: &TabPaint<'_>, bar: &BarPaint<'_>) -> bool {
+    let show_bar = tabs.menu & 4 != 0 && bar.count > 0;
+    let page_top = if show_bar {
+        ADDRESS_ROWS + BAR_PX
+    } else {
+        ADDRESS_ROWS
+    };
+    if !copy_page(scanout, page, page_top) {
+        return false;
+    }
+    if show_bar {
+        let Some(mut bitmap) =
+            Bitmap::new(scanout, FRAME_WIDTH, FRAME_HEIGHT + ADDRESS_ROWS + BAR_PX)
+        else {
+            return false;
+        };
+        paint_bar(&mut bitmap, bar);
+    } else {
+        let stride = usize::try_from(FRAME_WIDTH).unwrap_or(0).saturating_mul(4);
+        let start = usize::try_from(ADDRESS_ROWS + FRAME_HEIGHT)
+            .unwrap_or(0)
+            .saturating_mul(stride);
+        if let Some(tail) = scanout.get_mut(start..) {
+            tail.fill(0xff);
+        }
+    }
+    true
+}
+
+fn paint_bar(bitmap: &mut Bitmap<'_>, bar: &BarPaint<'_>) {
+    let y = i32::try_from(ADDRESS_ROWS).unwrap_or(0);
+    bitmap.fill_rect(Rect::new(0, y, 320, 30), TOOLBAR);
+    let mut cursor = 8;
+    let count = bar.count.min(4);
+    for index in 0..count {
+        let label = bar
+            .labels
+            .get(usize::try_from(index).unwrap_or(0))
+            .copied()
+            .unwrap_or(b"");
+        for &byte in label {
+            if cursor > 300 {
+                break;
+            }
+            if let Some(mark) = crate::font::glyph(byte as char) {
+                mark.paint(bitmap, cursor, y + 11, CHROME_TEXT);
+            }
+            cursor += crate::font::GLYPH_WIDTH;
+        }
+        cursor += 12;
+    }
+}
+
+fn copy_page(dest: &mut [u8], page: &[u8], top: u32) -> bool {
     let Some(src) = page.get(..FRAME_BYTES) else {
         return false;
     };
     let stride = usize::try_from(FRAME_WIDTH).unwrap_or(0).saturating_mul(4);
-    let chrome = usize::try_from(ADDRESS_ROWS)
-        .unwrap_or(0)
-        .saturating_mul(stride);
+    let chrome = usize::try_from(top).unwrap_or(0).saturating_mul(stride);
     let Some(slot) = dest.get_mut(chrome..chrome + FRAME_BYTES) else {
         return false;
     };

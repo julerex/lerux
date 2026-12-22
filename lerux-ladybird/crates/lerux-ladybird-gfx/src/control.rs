@@ -53,6 +53,8 @@ pub const CMD_NAVIGATE: u32 = 1;
 pub const CMD_KEY: u32 = 2;
 /// One pointer sample. The bytes are x as a little-endian `u16`, y, and a button.
 pub const CMD_POINTER: u32 = 3;
+/// Replace the title of the bookmark for the page on screen.
+pub const CMD_BOOKMARK: u32 = 4;
 
 /// Command bytes. A URL or one key.
 pub const CMD_CAP: usize = 128;
@@ -102,6 +104,14 @@ pub struct ControlPage {
     pub suggest: [[u8; SUGGEST_CAP]; SUGGEST_SLOTS],
     /// Non-zero when the last address load did not paint a new document.
     pub nav_err: u32,
+    /// How many bookmarks-bar labels are filled.
+    pub bar_n: u32,
+    /// Bit N is set when that bar label is a folder.
+    pub bar_folder: u32,
+    /// Length of each bar label.
+    pub bar_len: [u8; 4],
+    /// Bar labels. A folder name or a page title.
+    pub bar_label: [[u8; 16]; 4],
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
@@ -117,6 +127,10 @@ const _: () = assert!(
             + SUGGEST_SLOTS
             + SUGGEST_CAP * SUGGEST_SLOTS
             + 4
+            + 4
+            + 4
+            + 4
+            + 16 * 4
 );
 
 /// A zeroed control page. Padding stays zero.
@@ -465,6 +479,31 @@ pub fn commit_target(visible: &[u8], out: &mut [u8]) -> usize {
     out[..prefix.len()].copy_from_slice(prefix);
     out[prefix.len()..prefix.len() + visible.len()].copy_from_slice(visible);
     prefix.len() + visible.len()
+}
+
+impl ControlPage {
+    /// Replace the bookmarks-bar labels. Extra names are dropped.
+    pub fn set_bar(&mut self, labels: &[&[u8]], folders: u8) {
+        let n = labels.len().min(4);
+        self.bar_n = u32::try_from(n).unwrap_or(0);
+        self.bar_folder = u32::from(folders);
+        self.bar_len = [0; 4];
+        for (index, label) in labels.iter().take(n).enumerate() {
+            let take = label.len().min(16);
+            self.bar_label[index][..take].copy_from_slice(&label[..take]);
+            self.bar_len[index] = u8::try_from(take).unwrap_or(0);
+        }
+    }
+
+    /// One bar label.
+    #[must_use]
+    pub fn bar_label(&self, index: usize) -> &[u8] {
+        if index >= usize::try_from(self.bar_n).unwrap_or(0) {
+            return b"";
+        }
+        let n = usize::from(self.bar_len[index]).min(16);
+        &self.bar_label[index][..n]
+    }
 }
 
 /// What the Ladybird menu did with the last key.

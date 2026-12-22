@@ -397,6 +397,62 @@ fn post_form_with_an_empty_action_uses_the_current_url() {
 }
 
 #[test]
+fn the_bar_lists_a_folder_then_its_page() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.bookmark_current(None));
+    assert!(session.navigate(url("https://host:8443/b.html"), |_| {
+        Some("<title>b</title>".into())
+    }));
+    assert!(session.bookmark_current(Some("later")));
+    assert!(session.rename_bookmark("bee"));
+    assert_eq!(
+        session.bar_row(0).map(|(folder, _, name)| (folder, name)),
+        Some((false, "a"))
+    );
+    assert_eq!(
+        session.bar_row(1).map(|(folder, _, name)| (folder, name)),
+        Some((true, "later"))
+    );
+    assert!(session.pick_bar(1).is_none());
+    assert_eq!(
+        session.bar_row(0).map(|(folder, _, name)| (folder, name)),
+        Some((true, "later"))
+    );
+    assert_eq!(
+        session.bar_row(1).map(|(_, url, name)| (url, name)),
+        Some(("https://host:8443/b.html", "bee"))
+    );
+    assert!(session.pick_bar(0).is_none());
+    assert_eq!(
+        session.bar_row(0).map(|(folder, _, name)| (folder, name)),
+        Some((false, "a"))
+    );
+}
+
+#[test]
+fn a_failed_bar_load_keeps_the_page() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.bookmark_current(None));
+    assert!(session.navigate(url("https://host:8443/b.html"), |_| {
+        Some("<title>b</title>".into())
+    }));
+    let chosen = session.pick_bar(0).expect("page");
+    assert_eq!(chosen, "https://host:8443/a.html");
+    assert!(!session.navigate(url(&chosen), |_| None));
+    assert_eq!(
+        session.url().expect("url").to_string(),
+        "https://host:8443/b.html"
+    );
+    assert_eq!(session.document().title_text(), "b");
+}
+
+#[test]
 fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {

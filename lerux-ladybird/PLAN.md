@@ -434,6 +434,14 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Status note:** `Ctrl+N` is serial byte `0x0e` and `Ctrl+P` is `0x10`. They move the highlight. There are no remote suggestions. The control page publishes twelve recent URLs, and the popup filters those. A name without `://` is loaded as `https`.
 
+## Milestone 26 — Ladybird menu
+
+**Ladybird:** the menu on the tab strip. The items are New Tab, History, Bookmarks, Downloads, Find in Page, and Settings. Settings has one control, whether the bookmarks bar is shown.
+
+**Exit:** A host test opens Settings and flips the bar, then chooses New Tab, History, Bookmarks, Downloads, and Find.
+
+**Status note:** Serial byte `0x01` opens the menu. `0x0e` and `0x10` move. Enter activates. Escape closes the sheet, then the menu. There is no new window, private session, extension list, or page zoom.
+
 ## Out of scope
 
 Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

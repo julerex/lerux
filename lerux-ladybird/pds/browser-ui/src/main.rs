@@ -29,9 +29,9 @@ use lerux_cothread::{
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 use lerux_ladybird_gfx::ShellNote;
 use lerux_ladybird_gfx::{
-    commit_target, Bitmap, ControlPage, Omnibox, PixelLine, PopupPaint, TabPaint, BITMAP_VADDR,
-    CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES,
-    POPUP_ROWS, SUGGEST_CAP, SUGGEST_SLOTS, TITLE_CAP,
+    commit_target, Bitmap, ControlPage, LadybirdMenu, MenuAction, Omnibox, PixelLine, PopupPaint,
+    TabPaint, BITMAP_VADDR, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER, CONTROL_STATE_PAINTED,
+    CONTROL_VADDR, FRAME_BYTES, POPUP_ROWS, SUGGEST_CAP, SUGGEST_SLOTS, TITLE_CAP,
 };
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 use lerux_ladybird_gfx::{
@@ -102,6 +102,13 @@ static ADDRESS: AddressCell = AddressCell(UnsafeCell::new(Address {
     box_: Omnibox::new(),
     focused: true,
 }));
+
+struct MenuCell(UnsafeCell<LadybirdMenu>);
+
+// SAFETY: the worker is the only user after init.
+unsafe impl Sync for MenuCell {}
+
+static MENU: MenuCell = MenuCell(UnsafeCell::new(LadybirdMenu::new()));
 static SEEN_PAINT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 const POINTER_CAP: usize = 16;
@@ -266,7 +273,7 @@ fn show_paint() {
 }
 
 fn on_key(byte: u8) {
-    if take_pointer(byte) {
+    if !ladybird_menu().is_open() && take_pointer(byte) {
         return;
     }
     let mut navigate = [0u8; CMD_CAP];
@@ -287,6 +294,12 @@ fn on_key(byte: u8) {
     }
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     redraw();
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    if navigate_len == 0 && key.is_none() {
+        let mut address = [0u8; CMD_CAP];
+        let len = copy_shown(&mut address);
+        let _ = show_tabs(&address[..len]);
+    }
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
@@ -336,6 +349,7 @@ fn tab_view<'a>(
         active,
         can_back,
         can_forward,
+        menu: menu_bits(),
         titles: [
             &titles[0][..lens[0]],
             &titles[1][..lens[1]],
@@ -368,6 +382,9 @@ fn show_tabs(address: &[u8]) -> Result<(), ()> {
 }
 
 fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
+    if take_menu(byte, key) {
+        return;
+    }
     if matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c) {
         *key = Some(byte);
         return;
@@ -406,6 +423,16 @@ fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &m
         return;
     }
     *key = Some(byte);
+}
+
+fn take_menu(byte: u8, key: &mut Option<u8>) -> bool {
+    if byte != 0x01 && !ladybird_menu().is_open() {
+        return false;
+    }
+    if ladybird_menu().key(byte) == MenuAction::NewTab {
+        *key = Some(0x14);
+    }
+    true
 }
 
 fn copy_shown(out: &mut [u8]) -> usize {
@@ -598,6 +625,26 @@ fn adopt_location() {
         return;
     }
     line.box_.set_text(&stored.0[..stored.1]);
+}
+
+fn menu_bits() -> u32 {
+    let menu = ladybird_menu();
+    let mut bits = 0;
+    if menu.is_open() {
+        bits |= 1;
+    }
+    if menu.in_settings() {
+        bits |= 2;
+    }
+    if menu.show_bar() {
+        bits |= 4;
+    }
+    bits | (u32::try_from(menu.index()).unwrap_or(0) << 8)
+}
+
+fn ladybird_menu() -> &'static mut LadybirdMenu {
+    // SAFETY: the worker is the only user.
+    unsafe { &mut *MENU.0.get() }
 }
 
 fn address_line() -> &'static mut Address {

@@ -466,3 +466,132 @@ pub fn commit_target(visible: &[u8], out: &mut [u8]) -> usize {
     out[prefix.len()..prefix.len() + visible.len()].copy_from_slice(visible);
     prefix.len() + visible.len()
 }
+
+/// What the Ladybird menu did with the last key.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MenuAction {
+    /// The menu did not take the key.
+    None,
+    /// Open an empty tab.
+    NewTab,
+    /// Show the visit list.
+    History,
+    /// Show the bookmark list.
+    Bookmarks,
+    /// Show the download list.
+    Downloads,
+    /// Open find in page.
+    Find,
+    /// The bookmarks bar setting flipped.
+    ToggleBar,
+}
+
+/// The button on the tab strip and its list.
+///
+/// Items are New Tab, History, Bookmarks, Downloads, Find in Page, and
+/// Settings. Settings has one control: whether the bookmarks bar is shown.
+pub struct LadybirdMenu {
+    open: bool,
+    settings: bool,
+    index: usize,
+    show_bar: bool,
+}
+
+const MENU_ITEMS: usize = 6;
+
+impl LadybirdMenu {
+    #[expect(
+        clippy::new_without_default,
+        reason = "Default would be a second constructor for the same menu"
+    )]
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            open: false,
+            settings: false,
+            index: 0,
+            show_bar: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.open
+    }
+
+    #[must_use]
+    pub const fn in_settings(&self) -> bool {
+        self.settings
+    }
+
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    #[must_use]
+    pub const fn show_bar(&self) -> bool {
+        self.show_bar
+    }
+
+    /// Handle one serial byte. `0x01` opens the menu.
+    pub fn key(&mut self, byte: u8) -> MenuAction {
+        if byte == 0x01 {
+            self.open = !self.open;
+            self.settings = false;
+            return MenuAction::None;
+        }
+        if !self.open {
+            return MenuAction::None;
+        }
+        if byte == 0x1b {
+            if self.settings {
+                self.settings = false;
+            } else {
+                self.open = false;
+            }
+            return MenuAction::None;
+        }
+        if byte == 0x0e || byte == 0x10 {
+            self.step(if byte == 0x0e { 1 } else { -1 });
+            return MenuAction::None;
+        }
+        if byte == b'\r' || byte == b'\n' {
+            return self.activate();
+        }
+        MenuAction::None
+    }
+
+    fn step(&mut self, delta: isize) {
+        let count = if self.settings { 1 } else { MENU_ITEMS };
+        let current = isize::try_from(self.index).unwrap_or(0);
+        let mut next = current + delta;
+        let last = isize::try_from(count).unwrap_or(1) - 1;
+        if next < 0 {
+            next = last;
+        }
+        if next > last {
+            next = 0;
+        }
+        self.index = usize::try_from(next).unwrap_or(0);
+    }
+
+    fn activate(&mut self) -> MenuAction {
+        if self.settings {
+            self.show_bar = !self.show_bar;
+            return MenuAction::ToggleBar;
+        }
+        match self.index {
+            0 => MenuAction::NewTab,
+            1 => MenuAction::History,
+            2 => MenuAction::Bookmarks,
+            3 => MenuAction::Downloads,
+            4 => MenuAction::Find,
+            _ => {
+                self.settings = true;
+                self.index = 0;
+                MenuAction::None
+            }
+        }
+    }
+}

@@ -136,3 +136,39 @@ fn a_nested_flex_keeps_an_inline_iframe_fallback() {
     assert!(!contains(&text, b"childtext"));
     assert!(contains(&text, b"parent"));
 }
+
+#[test]
+fn a_flex_inside_a_nested_flex_item_searches_the_child() {
+    let parent = Document::parse(
+        "<html><head><style>.row { display: flex } .inner { display: flex } .deep { display: flex } iframe { display: inline }</style></head><body><div class=row><div class=inner><div class=deep><iframe>fallback</iframe></div></div></div><p>parent</p></body></html>",
+    );
+    let child = Document::parse("<body><p>childtext</p></body>");
+    let text = painted_text(&parent, Some(&child));
+    assert!(!contains(&text, b"fallback"));
+    assert!(contains(&text, b"childtext"));
+    assert!(contains(&text, b"parent"));
+}
+
+#[test]
+fn a_flex_grid_item_searches_the_child() {
+    let parent = Document::parse(
+        "<html><head><style>.grid { display: grid } .row { display: flex } iframe { display: inline }</style></head><body><div class=grid><div class=row><iframe>fallback</iframe></div></div><p>parent</p></body></html>",
+    );
+    let child = Document::parse("<body><p>childtext</p></body>");
+    let text = painted_text(&parent, Some(&child));
+    assert!(!contains(&text, b"fallback"));
+    assert!(contains(&text, b"childtext"));
+    assert!(contains(&text, b"parent"));
+}
+
+#[test]
+fn a_grid_inside_a_flex_item_keeps_an_inline_iframe_fallback() {
+    let parent = Document::parse(
+        "<html><head><style>.row { display: flex } .grid { display: grid } iframe { display: inline }</style></head><body><div class=row><div class=grid><iframe>fallback</iframe></div></div><p>parent</p></body></html>",
+    );
+    let child = Document::parse("<body><p>childtext</p></body>");
+    let text = painted_text(&parent, Some(&child));
+    assert!(contains(&text, b"fallback"));
+    assert!(!contains(&text, b"childtext"));
+    assert!(contains(&text, b"parent"));
+}

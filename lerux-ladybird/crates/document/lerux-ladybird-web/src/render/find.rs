@@ -139,7 +139,7 @@ pub fn visible_text_with(document: &Document, hide_iframe: bool) -> Vec<u8> {
         let mut out = Vec::new();
         let mut covered = false;
         let flags = if hide_iframe { HIDE_IFRAME } else { 0 };
-        walk(children, &mut out, &mut covered, flags);
+        walk(children, &mut out, &mut covered, flags, Inner::Flow);
         out
     })
     .unwrap_or_default()
@@ -176,16 +176,17 @@ fn iframe_shown(document: &Document) -> bool {
 }
 
 fn has_iframe(children: &[StyledNode<'_>]) -> bool {
-    has_iframe_in(children, false)
+    has_iframe_in(children, Inner::Flow)
 }
 
-fn has_iframe_in(children: &[StyledNode<'_>], item: bool) -> bool {
+fn has_iframe_in(children: &[StyledNode<'_>], parent: Inner) -> bool {
+    let item = parent.boxes_items();
     children.iter().any(|child| match child {
         StyledNode::Text(_) => false,
         StyledNode::Element(element) => {
             element.style().display() != Display::None
                 && ((element.element().name() == "iframe" && iframe_painted(element, item))
-                    || has_iframe_in(element.children(), boxes_items(element, item)))
+                    || has_iframe_in(element.children(), inner(element, parent)))
         }
     })
 }
@@ -198,30 +199,52 @@ fn iframe_box(element: &StyledElement<'_>) -> bool {
 }
 
 /// Flex and grid layout make a box for a non-`none` item even when its display is inline.
-/// A flex or grid element that is itself a flex item is laid out by `layout_shrink`,
-/// so its children are not boxed that way.
 fn iframe_painted(element: &StyledElement<'_>, item: bool) -> bool {
     iframe_box(element) || item
 }
 
-fn boxes_items(element: &StyledElement<'_>, flex_item: bool) -> bool {
+/// How an element lays out its children.
+///
+/// A flex item is always `layout_shrink`, even when its own display is flex or
+/// grid. A grid item uses `layout_block`, so a flex or grid display still runs
+/// that layout.
+#[derive(Clone, Copy)]
+enum Inner {
+    Flow,
+    Flex,
+    Grid,
+}
+
+impl Inner {
+    const fn boxes_items(self) -> bool {
+        matches!(self, Self::Flex | Self::Grid)
+    }
+}
+
+fn inner(element: &StyledElement<'_>, parent: Inner) -> Inner {
+    if matches!(parent, Inner::Flex) {
+        return Inner::Flow;
+    }
     match element.style().display() {
-        Display::Grid => true,
-        Display::Flex => !flex_item,
-        Display::None | Display::Block | Display::Inline => false,
+        Display::Flex => Inner::Flex,
+        Display::Grid => Inner::Grid,
+        Display::None | Display::Block | Display::Inline => Inner::Flow,
     }
 }
 
 const HIDE_IFRAME: u8 = 1;
-const SKIP_TEXT: u8 = 2;
-const FLEX_ITEM: u8 = 4;
-const BOX_ITEM: u8 = 8;
 
-fn walk(children: &[StyledNode<'_>], out: &mut Vec<u8>, covered: &mut bool, flags: u8) {
+fn walk(
+    children: &[StyledNode<'_>],
+    out: &mut Vec<u8>,
+    covered: &mut bool,
+    flags: u8,
+    parent: Inner,
+) {
     for child in children {
         match child {
             StyledNode::Text(text) => {
-                if flags & SKIP_TEXT == 0 {
+                if !parent.boxes_items() {
                     out.extend_from_slice(text.data().as_bytes());
                 }
             }
@@ -232,26 +255,18 @@ fn walk(children: &[StyledNode<'_>], out: &mut Vec<u8>, covered: &mut bool, flag
                 if flags & HIDE_IFRAME != 0
                     && !*covered
                     && element.element().name() == "iframe"
-                    && iframe_painted(element, flags & BOX_ITEM != 0)
+                    && iframe_painted(element, parent.boxes_items())
                 {
                     *covered = true;
                     continue;
                 }
-                // A flex item is laid out by `layout_shrink`, which paints its
-                // direct text. A flex or grid container laid out as a block skips it.
-                let mut next = flags & HIDE_IFRAME;
-                if flags & FLEX_ITEM == 0
-                    && matches!(element.style().display(), Display::Flex | Display::Grid)
-                {
-                    next |= SKIP_TEXT;
-                }
-                if element.style().display() == Display::Flex {
-                    next |= FLEX_ITEM;
-                }
-                if boxes_items(element, flags & FLEX_ITEM != 0) {
-                    next |= BOX_ITEM;
-                }
-                walk(element.children(), out, covered, next);
+                walk(
+                    element.children(),
+                    out,
+                    covered,
+                    flags,
+                    inner(element, parent),
+                );
             }
         }
     }

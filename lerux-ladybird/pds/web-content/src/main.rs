@@ -228,7 +228,7 @@ fn history_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
         _ => return false,
     };
     if moved {
-        queue.enqueue(session.document());
+        queue.enqueue_paint();
         drain(session, queue);
     }
     true

@@ -438,6 +438,23 @@ fn back_and_forward_walk_one_tab_history() {
 }
 
 #[test]
+fn a_same_url_post_is_a_history_entry() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/post.html"), |_| {
+        Some("<title>post</title><form method=post><input type=submit></form>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert!(next.body.is_some());
+            Some("<title>posted</title>".into())
+        },
+        |_| None,
+    ));
+    assert!(session.can_back());
+}
+
+#[test]
 fn a_followed_link_is_a_history_entry() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {

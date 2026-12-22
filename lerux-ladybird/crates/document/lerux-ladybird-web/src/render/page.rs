@@ -65,6 +65,8 @@ pub struct Page {
     history: Vec<String>,
     /// Index into [`Self::history`] of the URL on screen.
     history_at: usize,
+    /// The last successful load replaced the document.
+    replaced: bool,
 }
 
 impl Page {
@@ -86,6 +88,7 @@ impl Page {
             script_error: false,
             history: Vec::new(),
             history_at: 0,
+            replaced: false,
         }
     }
 
@@ -180,13 +183,15 @@ impl Page {
         let Some(text) = self.url.as_ref().map(ToString::to_string) else {
             return;
         };
-        if self
-            .history
-            .get(self.history_at)
-            .is_some_and(|item| item == &text)
+        if !self.replaced
+            && self
+                .history
+                .get(self.history_at)
+                .is_some_and(|item| item == &text)
         {
             return;
         }
+        self.replaced = false;
         let end = self.history_at.saturating_add(1);
         self.history.truncate(end);
         if self.history.len() >= 8 {
@@ -260,6 +265,7 @@ impl Page {
         self.focus = None;
         self.pressed = None;
         self.script_error = failed;
+        self.replaced = true;
         true
     }
 

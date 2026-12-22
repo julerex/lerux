@@ -397,6 +397,123 @@ fn post_form_with_an_empty_action_uses_the_current_url() {
 }
 
 #[test]
+fn back_and_forward_walk_one_tab_history() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.navigate(url("https://host:8443/b.html"), |_| {
+        Some("<title>b</title>".into())
+    }));
+    assert!(session.can_back());
+    assert!(!session.can_forward());
+    assert!(session.go_back(
+        |_| Some("<title>a</title>".into()),
+        |_| None,
+        |_, _, _, _| false
+    ));
+    assert_eq!(session.document().title_text(), "a");
+    assert!(session.can_forward());
+    assert!(session.go_forward(
+        |_| Some("<title>b</title>".into()),
+        |_| None,
+        |_, _, _, _| false
+    ));
+    let mut loads = 0;
+    assert!(session.reload(
+        |_| {
+            loads += 1;
+            Some("<title>b again</title>".into())
+        },
+        |_| None,
+        |_, _, _, _| false,
+    ));
+    assert_eq!(loads, 1);
+    assert_eq!(session.document().title_text(), "b again");
+    assert!(!session.go_forward(
+        |next| panic!("{}", next.path()),
+        |_| None,
+        |_, _, _, _| false
+    ));
+}
+
+#[test]
+fn a_same_url_post_is_a_history_entry() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/post.html"), |_| {
+        Some("<title>post</title><form method=post><input type=submit></form>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert!(next.body.is_some());
+            Some("<title>posted</title>".into())
+        },
+        |_| None,
+    ));
+    assert!(session.can_back());
+    assert!(session.go_back(
+        |next| {
+            assert!(next.body.is_none());
+            Some("<title>post</title><form method=post><input type=submit></form>".into())
+        },
+        |_| None,
+        |_, _, _, _| false,
+    ));
+    assert_eq!(session.document().title_text(), "post");
+    assert!(session.can_forward());
+    assert!(session.navigate(url("https://host:8443/post.html"), |_| None));
+    assert!(session.can_forward());
+}
+
+#[test]
+fn a_followed_link_is_a_history_entry() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title><a href=\"/b.html\">go</a>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(
+        |next| {
+            assert_eq!(next.path(), "/b.html");
+            Some("<title>b</title>".into())
+        },
+        |_| None,
+    ));
+    assert!(session.can_back());
+    assert!(session.go_back(
+        |next| {
+            assert_eq!(next.path(), "/a.html");
+            Some("<title>a</title>".into())
+        },
+        |_| None,
+        |_, _, _, _| false,
+    ));
+    assert_eq!(session.document().title_text(), "a");
+}
+
+#[test]
+fn history_loads_run_classic_scripts() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title><script>x</script>".into())
+    }));
+    assert!(session.navigate(url("https://host:8443/b.html"), |_| {
+        Some("<title>b</title>".into())
+    }));
+    let mut ran = false;
+    assert!(session.go_back(
+        |_| Some("<title>a</title><script>x</script>".into()),
+        |_| None,
+        |_, _, source, _| {
+            ran = source.contains('x');
+            false
+        },
+    ));
+    assert!(ran);
+}
+
+#[test]
 fn a_blank_target_opens_the_second_tab_and_select_returns() {
     let mut session = Session::new();
     let loaded = session.navigate(url("https://host:8443/tabs.html"), |_| {

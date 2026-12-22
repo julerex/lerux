@@ -297,7 +297,7 @@ fn redraw() {
     show_tabs(&address[..len]);
 }
 
-fn tab_paint() -> (u32, u32, [[u8; 12]; 4], [usize; 4]) {
+fn tab_paint() -> (u32, u32, bool, bool, [[u8; 12]; 4], [usize; 4]) {
     let page = control_page();
     let mut titles = [[0u8; 12]; 4];
     let mut lens = [0usize; 4];
@@ -307,18 +307,29 @@ fn tab_paint() -> (u32, u32, [[u8; 12]; 4], [usize; 4]) {
         titles[index][..n].copy_from_slice(&label[..n]);
         lens[index] = n;
     }
-    (page.tab_count(), page.tab_active(), titles, lens)
+    (
+        page.tab_count(),
+        page.tab_active(),
+        page.can_back(),
+        page.can_forward(),
+        titles,
+        lens,
+    )
 }
 
 fn tab_view<'a>(
     count: u32,
     active: u32,
+    can_back: bool,
+    can_forward: bool,
     titles: &'a [[u8; 12]; 4],
     lens: &[usize; 4],
 ) -> TabPaint<'a> {
     TabPaint {
         count,
         active,
+        can_back,
+        can_forward,
         titles: [
             &titles[0][..lens[0]],
             &titles[1][..lens[1]],
@@ -330,19 +341,25 @@ fn tab_view<'a>(
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn show_tabs(address: &[u8]) {
-    let (count, active, titles, lens) = tab_paint();
-    desk::present(address, &tab_view(count, active, &titles, &lens));
+    let (count, active, back, forward, titles, lens) = tab_paint();
+    desk::present(
+        address,
+        &tab_view(count, active, back, forward, &titles, &lens),
+    );
 }
 
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn show_tabs(address: &[u8]) -> Result<(), ()> {
-    let (count, active, titles, lens) = tab_paint();
-    gpu::present(address, &tab_view(count, active, &titles, &lens))
+    let (count, active, back, forward, titles, lens) = tab_paint();
+    gpu::present(
+        address,
+        &tab_view(count, active, back, forward, &titles, &lens),
+    )
 }
 
 fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
     let line = address_line();
-    if matches!(byte, 0x14 | 0x17 | 0x1c) {
+    if matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c) {
         *key = Some(byte);
         return;
     }

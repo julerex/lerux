@@ -1177,6 +1177,10 @@ pub struct TabPaint<'a> {
     pub active: u32,
     /// Short titles, one per slot.
     pub titles: [&'a [u8]; 4],
+    /// The back button can move.
+    pub can_back: bool,
+    /// The forward button can move.
+    pub can_forward: bool,
 }
 
 /// Paint the chrome band and copy `page` beneath it.
@@ -1196,8 +1200,9 @@ pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8], tabs: &TabP
         bitmap.fill_rect(Rect::new(0, 0, width, strip), STRIP);
         bitmap.fill_rect(Rect::new(0, strip, width, toolbar), TOOLBAR);
         paint_tabs(&mut bitmap, width, tabs);
+        paint_nav(&mut bitmap, strip, tabs);
         let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
-        let mut cursor = 8;
+        let mut cursor = 112;
         for &byte in address {
             if let Some(mark) = crate::font::glyph(byte as char) {
                 mark.paint(&mut bitmap, cursor, text_y, CHROME_TEXT);
@@ -1209,6 +1214,38 @@ pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8], tabs: &TabP
         }
     }
     copy_page(scanout, page)
+}
+
+fn paint_nav(bitmap: &mut Bitmap<'_>, strip: i32, tabs: &TabPaint<'_>) {
+    let y = strip + 6;
+    paint_nav_button(bitmap, 8, y, tabs.can_back, true);
+    paint_nav_button(bitmap, 40, y, tabs.can_forward, false);
+    paint_reload(bitmap, 72, y);
+}
+
+fn paint_nav_button(bitmap: &mut Bitmap<'_>, x: i32, y: i32, enabled: bool, back: bool) {
+    let ink = if enabled { CHROME_TEXT } else { STRIP };
+    bitmap.fill_rect(Rect::new(x, y, 28, 28), TOOLBAR);
+    let tip = if back { x + 8 } else { x + 18 };
+    for row in 0..7 {
+        let shift = if back { row } else { -row };
+        bitmap.set_pixel(tip + shift, y + 10 + row, ink);
+        bitmap.set_pixel(tip + shift, y + 16 - row, ink);
+    }
+    for col in 0..10 {
+        bitmap.set_pixel(x + 8 + col, y + 13, ink);
+    }
+}
+
+fn paint_reload(bitmap: &mut Bitmap<'_>, x: i32, y: i32) {
+    bitmap.fill_rect(Rect::new(x, y, 28, 28), TOOLBAR);
+    for col in 4..16 {
+        bitmap.set_pixel(x + col, y + 8, CHROME_TEXT);
+        bitmap.set_pixel(x + col, y + 18, CHROME_TEXT);
+    }
+    for row in 8..19 {
+        bitmap.set_pixel(x + 16, y + row - 8, CHROME_TEXT);
+    }
 }
 
 fn paint_tabs(bitmap: &mut Bitmap<'_>, width: i32, tabs: &TabPaint<'_>) {

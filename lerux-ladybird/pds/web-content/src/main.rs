@@ -32,6 +32,7 @@ use lerux_ladybird_gfx::{
     CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, WEB_CONTENT_KEY_CHANNEL,
     WEB_CONTENT_PAINT_CHANNEL, WEB_CONTENT_WORKER_CHANNEL, WORKER_STATE_OK, WORKER_VADDR,
 };
+use lerux_ladybird_html::Document;
 use lerux_ladybird_http::{
     RequestPage, BODY_CAP, BODY_VADDR, REQUEST_STATE_ASK, REQUEST_STATE_ERR, REQUEST_STATE_OK,
     REQUEST_VADDR, WEB_CONTENT_REQUEST_CHANNEL,
@@ -197,6 +198,9 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
         }
         return;
     }
+    if history_key(session, queue, byte) {
+        return;
+    }
     if byte == b'\t' {
         session.focus_tab();
         return;
@@ -205,6 +209,29 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
         queue.enqueue(session.document());
         drain(session, queue);
     }
+}
+
+fn history_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
+    // `0x02` is Ctrl+B, `0x19` is forward, and `0x12` is Ctrl+R.
+    let mut scripts =
+        |base: &Url, document: &mut Document, source: &str, write: &mut dyn FnMut(&str)| {
+            let mut load = |path: &str| {
+                let target = Url::parse(path, Some(base)).ok()?;
+                fetch_bytes(&target, None)
+            };
+            run_dom_stream(document, source, &mut load, &mut GuestWorker, write).is_err()
+        };
+    let moved = match byte {
+        0x02 => session.go_back(fetch, load_image, &mut scripts),
+        0x19 => session.go_forward(fetch, load_image, &mut scripts),
+        0x12 => session.reload(fetch, load_image, &mut scripts),
+        _ => return false,
+    };
+    if moved {
+        queue.enqueue_paint();
+        drain(session, queue);
+    }
+    true
 }
 
 fn prepare(session: &mut Session, text: &str) -> bool {
@@ -351,6 +378,7 @@ fn publish(session: &Session, failed: bool) {
     page.set_script_error(failed);
     page.set_location(location.as_bytes());
     page.set_tabs(tabs, active);
+    page.set_nav(session.can_back(), session.can_forward());
     for index in 0..4 {
         page.set_tab_label(index, &labels[index][..lens[index]]);
     }

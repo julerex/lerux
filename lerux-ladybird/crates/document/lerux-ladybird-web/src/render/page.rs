@@ -1,6 +1,6 @@
 //! One top-level navigable.
 //!
-//! Navigating replaces the document. There is no back stack. A reference that
+//! Navigating replaces the document. Each page keeps a short back stack. A reference that
 //! keeps the scheme, host, port, path, and query updates the fragment and the
 //! scroll offset, and does not ask for a new body. One `iframe` is a child
 //! navigable. Its document is fetched after the parent and painted inside the
@@ -9,7 +9,10 @@
 
 use core::ops::Deref;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
 
 use lerux_ladybird_gfx::{Bitmap, Rect, FRAME_BYTES};
 use lerux_ladybird_html::{Children, Document, Element, Node, Parent};
@@ -58,6 +61,12 @@ pub struct Page {
     pressed: Option<usize>,
     /// A classic script failed while this document was parsed.
     script_error: bool,
+    /// URLs this tab has shown, oldest first. At most eight.
+    history: Vec<String>,
+    /// Index into [`Self::history`] of the URL on screen.
+    history_at: usize,
+    /// The last successful load replaced the document.
+    replaced: bool,
 }
 
 impl Page {
@@ -77,6 +86,9 @@ impl Page {
             focus: None,
             pressed: None,
             script_error: false,
+            history: Vec::new(),
+            history_at: 0,
+            replaced: false,
         }
     }
 
@@ -125,7 +137,7 @@ impl Page {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
-        self.navigate_request(url, None, load, image, |_, _, _| false)
+        self.navigate_request(url, None, false, load, image, |_, _, _| false)
     }
 
     /// [`Self::navigate_with`], running each classic script at its end tag.
@@ -144,7 +156,59 @@ impl Page {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
-        self.navigate_request(url, None, load, image, scripts)
+        self.navigate_request(url, None, false, load, image, scripts)
+    }
+
+    /// Fetch the current URL again and run each classic script at its end tag.
+    ///
+    /// A same-document match still loads. False when this tab has no URL or
+    /// `load` returns no body.
+    #[must_use]
+    pub fn reload_with_scripts<F>(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+        scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
+        let Some(url) = self.url.clone() else {
+            return false;
+        };
+        self.navigate_request(url, None, true, load, image, scripts)
+    }
+
+    fn remember(&mut self) {
+        let Some(text) = self.url.as_ref().map(ToString::to_string) else {
+            return;
+        };
+        if !self.replaced
+            && self
+                .history
+                .get(self.history_at)
+                .is_some_and(|item| item == &text)
+        {
+            return;
+        }
+        self.replaced = false;
+        let end = self.history_at.saturating_add(1);
+        self.history.truncate(end);
+        if self.history.len() >= 8 {
+            self.history.remove(0);
+        }
+        self.history.push(text);
+        self.history_at = self.history.len() - 1;
+    }
+
+    fn step_history(&mut self, delta: isize) -> Option<String> {
+        let next = isize::try_from(self.history_at).ok()? + delta;
+        let next = usize::try_from(next).ok()?;
+        if next >= self.history.len() {
+            return None;
+        }
+        self.history_at = next;
+        self.history.get(next).cloned()
     }
 
     /// [`Self::navigate_with`] for a POST whose entity is `body`.
@@ -155,6 +219,7 @@ impl Page {
         &mut self,
         url: Url,
         body: Option<&str>,
+        force: bool,
         mut load: impl FnMut(Fetch<'_>) -> Option<String>,
         mut image: impl FnMut(&Url) -> Option<Raster>,
         mut scripts: F,
@@ -162,7 +227,8 @@ impl Page {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
-        if body.is_none()
+        if !force
+            && body.is_none()
             && self
                 .url
                 .as_ref()
@@ -199,6 +265,7 @@ impl Page {
         self.focus = None;
         self.pressed = None;
         self.script_error = failed;
+        self.replaced = true;
         true
     }
 
@@ -338,12 +405,12 @@ impl Page {
             let Ok(next) = Url::parse(action, Some(&base)) else {
                 return false;
             };
-            return self.navigate_request(next, Some(&fields), load, image, |_, _, _| false);
+            return self.navigate_request(next, Some(&fields), false, load, image, |_, _, _| false);
         }
         let Some(next) = form_target(&base, action, &fields) else {
             return false;
         };
-        self.navigate_request(next, None, load, image, |_, _, _| false)
+        self.navigate_request(next, None, false, load, image, |_, _, _| false)
     }
 
     /// Front-most element under `(x, y)` in the 320 by 64 page.
@@ -481,7 +548,110 @@ impl Session {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
-        self.active_page().navigate_with(url, load, image)
+        let ok = self.active_page().navigate_with(url, load, image);
+        if ok {
+            self.active_page().remember();
+        }
+        ok
+    }
+
+    /// Step back one history entry and load it. False at the start of the list.
+    pub fn go_back<F>(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+        scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&Url, &mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
+        self.revisit(-1, load, image, scripts)
+    }
+
+    /// Step forward one history entry and load it. False at the end of the list.
+    pub fn go_forward<F>(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+        scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&Url, &mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
+        self.revisit(1, load, image, scripts)
+    }
+
+    /// Load the current URL again, running each classic script at its end tag.
+    pub fn reload<F>(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+        mut scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&Url, &mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
+        let Some(url) = self.active_ref().url().cloned() else {
+            return false;
+        };
+        let ok = self
+            .active_page()
+            .reload_with_scripts(load, image, |document, source, write| {
+                scripts(&url, document, source, write)
+            });
+        if ok {
+            self.active_page().replaced = false;
+        }
+        ok
+    }
+
+    #[must_use]
+    pub fn can_back(&self) -> bool {
+        self.active_ref().history_at > 0
+    }
+
+    #[must_use]
+    pub fn can_forward(&self) -> bool {
+        let page = self.active_ref();
+        page.history_at + 1 < page.history.len()
+    }
+
+    fn revisit<F>(
+        &mut self,
+        delta: isize,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+        mut scripts: F,
+    ) -> bool
+    where
+        F: FnMut(&Url, &mut Document, &str, &mut dyn FnMut(&str)) -> bool,
+    {
+        let Some(text) = self.active_page().step_history(delta) else {
+            return false;
+        };
+        let Ok(url) = Url::parse(&text, None) else {
+            let _ = self.active_page().step_history(-delta);
+            return false;
+        };
+        let base = url.clone();
+        let force = self
+            .active_ref()
+            .url()
+            .is_some_and(|current| current.to_string() == text);
+        let ok = self.active_page().navigate_request(
+            url,
+            None,
+            force,
+            load,
+            image,
+            |document, source, write| scripts(&base, document, source, write),
+        );
+        if ok {
+            self.active_page().replaced = false;
+        } else {
+            let _ = self.active_page().step_history(-delta);
+        }
+        ok
     }
 
     /// [`Self::navigate_with`], running each classic script at its end tag.
@@ -496,8 +666,13 @@ impl Session {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
-        self.active_page()
-            .navigate_with_scripts(url, load, image, scripts)
+        let ok = self
+            .active_page()
+            .navigate_with_scripts(url, load, image, scripts);
+        if ok {
+            self.active_page().remember();
+        }
+        ok
     }
 
     /// Whether the document just parsed had a failing classic script.
@@ -535,7 +710,11 @@ impl Session {
         if let Some((href, true)) = blank {
             return self.open_blank(&href, load, image);
         }
-        self.active_page().activate(load, image)
+        let ok = self.active_page().activate(load, image);
+        if ok {
+            self.active_page().remember();
+        }
+        ok
     }
 
     /// Paint the next occupied tab. Returns false when only one tab exists.
@@ -616,6 +795,7 @@ impl Session {
         if !page.navigate_with(next, load, image) {
             return false;
         }
+        page.remember();
         self.tabs[slot] = Some(page);
         self.active = slot;
         true

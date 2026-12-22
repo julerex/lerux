@@ -392,6 +392,7 @@ fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &m
             b'\t' => {
                 line.box_.escape();
                 line.focused = false;
+                adopt_location();
                 *key = Some(b'\t');
             }
             byte if (0x20..0x7f).contains(&byte) => line.box_.push(byte, &refs),

@@ -696,14 +696,17 @@ fn chrome_byte(
         *key = Some(0x13);
         return true;
     }
-    if byte == 0x05
-        && !address_line().focused
-        && !star().on
-        && ladybird_menu().show_bar()
-        && control_page().bar_n > 0
-    {
-        BAR_FOLLOW.store(true, Ordering::Relaxed);
-        *key = Some(0x05);
+    if byte == 0x05 {
+        // Claim the chord even when the bar is hidden, so `edit_address`
+        // does not forward `0x05` and `web_content` cannot arm a hidden row.
+        if !address_line().focused
+            && !star().on
+            && ladybird_menu().show_bar()
+            && control_page().bar_n > 0
+        {
+            BAR_FOLLOW.store(true, Ordering::Relaxed);
+            *key = Some(0x05);
+        }
         return true;
     }
     false

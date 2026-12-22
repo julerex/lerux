@@ -264,6 +264,11 @@ fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
         return true;
     }
     if byte == 0x05 {
+        // An empty bar leaves `bar_n` at 0. A hidden bar is kept off this path
+        // by `browser_ui`, which does not forward `0x05` unless the bar is shown.
+        if control_page().bar_n == 0 {
+            return true;
+        }
         BAR_ARM.store(true, Ordering::Relaxed);
         return true;
     }

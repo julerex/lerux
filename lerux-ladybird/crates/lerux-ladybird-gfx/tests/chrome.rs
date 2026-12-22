@@ -1,6 +1,6 @@
 use lerux_ladybird_gfx::{
-    paint_chrome, Bitmap, Color, TabPaint, ADDRESS_ROWS, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH,
-    SCANOUT_BYTES, SCANOUT_HEIGHT, STRIP, TAB_STRIP_PX, TOOLBAR, TOOLBAR_PX,
+    paint_chrome, popup_closed, Bitmap, Color, TabPaint, ADDRESS_ROWS, FRAME_BYTES, FRAME_HEIGHT,
+    FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT, STRIP, TAB_STRIP_PX, TOOLBAR, TOOLBAR_PX,
 };
 
 #[test]
@@ -19,7 +19,13 @@ fn the_page_starts_under_the_quiet_band() {
         can_back: false,
         can_forward: false,
     };
-    assert!(paint_chrome(&mut scanout, &page, b"", &tabs));
+    assert!(paint_chrome(
+        &mut scanout,
+        &page,
+        b"",
+        &tabs,
+        &popup_closed()
+    ));
     let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");
     assert_eq!(view.pixel(10, 10), Some(TOOLBAR));
     assert_eq!(view.pixel(0, 0), Some(STRIP));
@@ -42,7 +48,13 @@ fn a_packed_strip_paints_the_live_tab_after_a_hole() {
         can_back: false,
         can_forward: false,
     };
-    assert!(paint_chrome(&mut scanout, &page, b"", &tabs));
+    assert!(paint_chrome(
+        &mut scanout,
+        &page,
+        b"",
+        &tabs,
+        &popup_closed()
+    ));
     let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");
     assert_eq!(view.pixel(10, 10), Some(TOOLBAR));
 }

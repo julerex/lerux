@@ -29,8 +29,9 @@ use lerux_cothread::{
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 use lerux_ladybird_gfx::ShellNote;
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, PixelLine, TabPaint, BITMAP_VADDR, CMD_CAP, CMD_KEY, CMD_NAVIGATE,
-    CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
+    commit_target, Bitmap, ControlPage, Omnibox, PixelLine, PopupPaint, TabPaint, BITMAP_VADDR,
+    CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES,
+    POPUP_ROWS, SUGGEST_CAP, SUGGEST_SLOTS, TITLE_CAP,
 };
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 use lerux_ladybird_gfx::{
@@ -88,8 +89,7 @@ static TX: TxCell = TxCell(UnsafeCell::new(MaybeUninit::uninit()));
 static RX: TxCell = TxCell(UnsafeCell::new(MaybeUninit::uninit()));
 
 struct Address {
-    bytes: [u8; CMD_CAP],
-    len: usize,
+    box_: Omnibox,
     focused: bool,
 }
 
@@ -99,8 +99,7 @@ struct AddressCell(UnsafeCell<Address>);
 unsafe impl Sync for AddressCell {}
 
 static ADDRESS: AddressCell = AddressCell(UnsafeCell::new(Address {
-    bytes: [0; CMD_CAP],
-    len: 0,
+    box_: Omnibox::new(),
     focused: true,
 }));
 static SEEN_PAINT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -247,14 +246,13 @@ fn show_paint() {
         emit(b"script err\n");
     }
     say_title(&title);
+    if control_page().nav_err != 0 {
+        address_line().focused = true;
+        control_page().nav_err = 0;
+    }
     adopt_location();
     let mut address = [0u8; CMD_CAP];
-    let address_len = {
-        let line = address_line();
-        let n = line.len.min(CMD_CAP);
-        address[..n].copy_from_slice(&line.bytes[..n]);
-        n
-    };
+    let address_len = copy_shown(&mut address);
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     show_tabs(&address[..address_len]);
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -274,12 +272,18 @@ fn on_key(byte: u8) {
     let mut navigate = [0u8; CMD_CAP];
     let mut navigate_len = 0;
     let mut key = None;
+    let was_focused = address_line().focused;
     edit_address(byte, &mut navigate, &mut navigate_len, &mut key);
     if navigate_len > 0 {
         submit(CMD_NAVIGATE, &navigate[..navigate_len]);
     }
     if let Some(byte) = key {
         submit(CMD_KEY, &[byte]);
+    }
+    if address_line().focused || was_focused {
+        let mut address = [0u8; CMD_CAP];
+        let n = copy_shown(&mut address);
+        paint_address(&address[..n]);
     }
     #[cfg(feature = "board-pc_z97_d3h_i217")]
     redraw();
@@ -288,13 +292,15 @@ fn on_key(byte: u8) {
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn redraw() {
     let mut address = [0u8; CMD_CAP];
-    let len = {
-        let line = address_line();
-        let len = line.len.min(CMD_CAP);
-        address[..len].copy_from_slice(&line.bytes[..len]);
-        len
-    };
+    let len = copy_shown(&mut address);
     show_tabs(&address[..len]);
+}
+
+fn paint_address(address: &[u8]) {
+    #[cfg(feature = "board-pc_z97_d3h_i217")]
+    show_tabs(address);
+    #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
+    let _ = show_tabs(address);
 }
 
 fn tab_paint() -> (u32, u32, bool, bool, [[u8; 12]; 4], [usize; 4]) {
@@ -342,58 +348,162 @@ fn tab_view<'a>(
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn show_tabs(address: &[u8]) {
     let (count, active, back, forward, titles, lens) = tab_paint();
+    let view = popup_view();
     desk::present(
         address,
         &tab_view(count, active, back, forward, &titles, &lens),
+        &view,
     );
 }
 
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 fn show_tabs(address: &[u8]) -> Result<(), ()> {
     let (count, active, back, forward, titles, lens) = tab_paint();
+    let view = popup_view();
     gpu::present(
         address,
         &tab_view(count, active, back, forward, &titles, &lens),
+        &view,
     )
 }
 
 fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
-    let line = address_line();
     if matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c) {
         *key = Some(byte);
         return;
     }
+    let candidates = suggestion_list();
+    let refs = candidate_refs(&candidates);
+    let line = address_line();
     if line.focused {
         match byte {
-            0x1b => {
-                line.len = 0;
-                line.focused = true;
+            0x1b => line.box_.escape(),
+            0x0e => line.box_.move_pick(1),
+            0x10 => line.box_.move_pick(-1),
+            b'\r' | b'\n' => {
+                let n = commit_target(line.box_.shown(), navigate);
+                if n > 0 {
+                    *navigate_len = n;
+                    line.box_.set_text(&navigate[..n]);
+                    line.focused = false;
+                }
             }
-            b'\r' | b'\n' if line.len > 0 => {
-                *navigate_len = line.len.min(navigate.len());
-                navigate[..*navigate_len].copy_from_slice(&line.bytes[..*navigate_len]);
-            }
-            0x7f | 0x08 if line.len > 0 => {
-                line.len -= 1;
-            }
+            0x7f | 0x08 => line.box_.backspace(&refs),
             b'\t' => {
+                line.box_.escape();
                 line.focused = false;
+                adopt_location();
                 *key = Some(b'\t');
             }
-            byte if (0x20..0x7f).contains(&byte) && line.len < CMD_CAP => {
-                line.bytes[line.len] = byte;
-                line.len += 1;
-            }
+            byte if (0x20..0x7f).contains(&byte) => line.box_.push(byte, &refs),
             _ => {}
         }
         return;
     }
     if byte == 0x1b {
-        line.len = 0;
+        line.box_.clear();
         line.focused = true;
         return;
     }
     *key = Some(byte);
+}
+
+fn copy_shown(out: &mut [u8]) -> usize {
+    let shown = address_line().box_.shown();
+    let n = shown.len().min(out.len());
+    out[..n].copy_from_slice(&shown[..n]);
+    n
+}
+
+fn suggestion_list() -> (
+    [[u8; SUGGEST_CAP]; SUGGEST_SLOTS],
+    [usize; SUGGEST_SLOTS],
+    usize,
+) {
+    fence(Ordering::Acquire);
+    let page = control_page();
+    let mut bytes = [[0u8; SUGGEST_CAP]; SUGGEST_SLOTS];
+    let mut lens = [0usize; SUGGEST_SLOTS];
+    let n = usize::try_from(page.suggest_n)
+        .unwrap_or(0)
+        .min(SUGGEST_SLOTS);
+    for index in 0..n {
+        let row = page.suggestion(index);
+        let take = row.len().min(SUGGEST_CAP);
+        bytes[index][..take].copy_from_slice(&row[..take]);
+        lens[index] = take;
+    }
+    (bytes, lens, n)
+}
+
+fn candidate_refs(
+    list: &(
+        [[u8; SUGGEST_CAP]; SUGGEST_SLOTS],
+        [usize; SUGGEST_SLOTS],
+        usize,
+    ),
+) -> [&[u8]; SUGGEST_SLOTS] {
+    let mut refs = [b"".as_slice(); SUGGEST_SLOTS];
+    for (index, slot) in refs.iter_mut().enumerate().take(list.2) {
+        *slot = &list.0[index][..list.1[index]];
+    }
+    refs
+}
+
+fn popup_view() -> PopupPaint<'static> {
+    let count = {
+        let line = address_line();
+        let count = line.box_.row_count().min(POPUP_ROWS);
+        let pick = line.box_.pick();
+        let slot = popup_slot();
+        slot.lens = [0; POPUP_ROWS];
+        for index in 0..count {
+            let row = line.box_.row(index);
+            let n = row.len().min(SUGGEST_CAP);
+            slot.bytes[index][..n].copy_from_slice(&row[..n]);
+            slot.lens[index] = n;
+        }
+        slot.count = count;
+        slot.pick = pick;
+        count
+    };
+    let slot = popup_slot();
+    PopupPaint {
+        rows: [
+            &slot.bytes[0][..slot.lens[0]],
+            &slot.bytes[1][..slot.lens[1]],
+            &slot.bytes[2][..slot.lens[2]],
+            &slot.bytes[3][..slot.lens[3]],
+            &slot.bytes[4][..slot.lens[4]],
+            &slot.bytes[5][..slot.lens[5]],
+        ],
+        count,
+        pick: slot.pick,
+    }
+}
+
+struct PopupSlot {
+    bytes: [[u8; SUGGEST_CAP]; POPUP_ROWS],
+    lens: [usize; POPUP_ROWS],
+    count: usize,
+    pick: Option<usize>,
+}
+
+struct PopupCell(UnsafeCell<PopupSlot>);
+
+// SAFETY: the worker is the only user.
+unsafe impl Sync for PopupCell {}
+
+static POPUP: PopupCell = PopupCell(UnsafeCell::new(PopupSlot {
+    bytes: [[0; SUGGEST_CAP]; POPUP_ROWS],
+    lens: [0; POPUP_ROWS],
+    count: 0,
+    pick: None,
+}));
+
+fn popup_slot() -> &'static mut PopupSlot {
+    // SAFETY: the worker is the only user.
+    unsafe { &mut *POPUP.0.get() }
 }
 
 /// `P` then `x y d` or `x y u` is one pointer sample in the 320 by 64 page.
@@ -487,8 +597,7 @@ fn adopt_location() {
     if line.focused {
         return;
     }
-    line.bytes[..stored.1].copy_from_slice(&stored.0[..stored.1]);
-    line.len = stored.1;
+    line.box_.set_text(&stored.0[..stored.1]);
 }
 
 fn address_line() -> &'static mut Address {

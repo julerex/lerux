@@ -1183,12 +1183,38 @@ pub struct TabPaint<'a> {
     pub can_forward: bool,
 }
 
+/// Rows of the omnibox popup, painted over the top of the page.
+pub struct PopupPaint<'a> {
+    /// Matching URLs, at most six.
+    pub rows: [&'a [u8]; 6],
+    /// How many of `rows` are visible.
+    pub count: usize,
+    /// Highlighted row, when one is picked.
+    pub pick: Option<usize>,
+}
+
+/// A popup with no rows.
+#[must_use]
+pub const fn popup_closed() -> PopupPaint<'static> {
+    PopupPaint {
+        rows: [b"", b"", b"", b"", b"", b""],
+        count: 0,
+        pick: None,
+    }
+}
+
 /// Paint the chrome band and copy `page` beneath it.
 ///
-/// `address` is drawn in the toolbar. The tab strip shows `tabs`. Missing
-/// glyphs are skipped. Returns false when `scanout` cannot hold the band
-/// plus the page.
-pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8], tabs: &TabPaint<'_>) -> bool {
+/// `address` is drawn in the toolbar. The tab strip shows `tabs`. A non-empty
+/// `popup` covers the top of the page. Missing glyphs are skipped. Returns
+/// false when `scanout` cannot hold the band plus the page.
+pub fn paint_chrome(
+    scanout: &mut [u8],
+    page: &[u8],
+    address: &[u8],
+    tabs: &TabPaint<'_>,
+    popup: &PopupPaint<'_>,
+) -> bool {
     {
         let Some(mut bitmap) = Bitmap::new(scanout, FRAME_WIDTH, FRAME_HEIGHT + ADDRESS_ROWS)
         else {
@@ -1213,7 +1239,39 @@ pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8], tabs: &TabP
             }
         }
     }
-    copy_page(scanout, page)
+    if !copy_page(scanout, page) {
+        return false;
+    }
+    let Some(mut bitmap) = Bitmap::new(scanout, FRAME_WIDTH, FRAME_HEIGHT + ADDRESS_ROWS) else {
+        return false;
+    };
+    paint_popup(&mut bitmap, popup);
+    true
+}
+
+fn paint_popup(bitmap: &mut Bitmap<'_>, popup: &PopupPaint<'_>) {
+    let top = i32::try_from(ADDRESS_ROWS).unwrap_or(0);
+    let count = popup.count.min(6);
+    for index in 0..count {
+        let y = top + i32::try_from(index).unwrap_or(0) * 8;
+        let fill = if popup.pick == Some(index) {
+            STRIP
+        } else {
+            TOOLBAR
+        };
+        bitmap.fill_rect(Rect::new(0, y, 320, 8), fill);
+        let text = popup.rows.get(index).copied().unwrap_or(b"");
+        let mut cursor = 8;
+        for &byte in text {
+            if cursor > 312 {
+                break;
+            }
+            if let Some(mark) = crate::font::glyph(byte as char) {
+                mark.paint(bitmap, cursor, y, CHROME_TEXT);
+            }
+            cursor += crate::font::GLYPH_WIDTH;
+        }
+    }
 }
 
 fn paint_nav(bitmap: &mut Bitmap<'_>, strip: i32, tabs: &TabPaint<'_>) {

@@ -180,7 +180,8 @@ enum Commands {
     },
     /// Print a histogram of file size by line count.
     ///
-    /// Walks the repository and skips `deps/`, `build/`, `target/`, and `.git`.
+    /// Walks the repository and skips `deps/`, `build/`, `target/`, and `.git`
+    /// directories, plus a `.git` file used by a worktree or submodule.
     /// Binary files (those containing a NUL byte) are omitted.
     LineHist {
         /// Directory to walk. Default: the repository root.

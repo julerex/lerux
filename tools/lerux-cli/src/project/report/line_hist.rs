@@ -104,14 +104,14 @@ fn visit_dir(
         if file_type.is_symlink() {
             continue;
         }
-        if skip_name(&path) {
-            continue;
-        }
         if file_type.is_dir() {
-            stack.push(path);
+            if !skip_dir(&path) {
+                stack.push(path);
+            }
             continue;
         }
         if file_type.is_file()
+            && !is_git_file(&path)
             && let Some(lines) = count_file_lines(&path)?
         {
             files.push(FileLines {
@@ -123,10 +123,14 @@ fn visit_dir(
     Ok(())
 }
 
-fn skip_name(path: &Path) -> bool {
+fn skip_dir(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| SKIP_DIRS.contains(&name))
+}
+
+fn is_git_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == ".git")
 }
 
 fn relative_to(root: &Path, path: &Path) -> PathBuf {
@@ -229,15 +233,17 @@ mod tests {
         fs::write(root.join(".git"), "gitdir: /tmp/worktree\n").unwrap();
         fs::create_dir_all(root.join("nested")).unwrap();
         fs::write(root.join("nested/.git"), "gitdir: /tmp/submodule\n").unwrap();
+        write_lines(&root.join("src/target"), 5);
 
         let files = collect_files(root).unwrap();
         let paths: Vec<_> = files
             .iter()
             .map(|file| file.path.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(files.len(), 2, "{paths:?}");
+        assert_eq!(files.len(), 3, "{paths:?}");
         assert!(paths.iter().any(|path| path.ends_with("keep.rs")));
         assert!(paths.iter().any(|path| path.ends_with("lib.rs")));
+        assert!(paths.iter().any(|path| path.ends_with("target")));
         assert!(
             !paths.iter().any(|path| {
                 Path::new(path)
@@ -247,10 +253,11 @@ mod tests {
             "{paths:?}"
         );
         assert_eq!(files[0].lines, 12);
-        assert_eq!(files[1].lines, 3);
+        assert_eq!(files[1].lines, 5);
+        assert_eq!(files[2].lines, 3);
 
         let report = format_report(root, &files);
-        assert!(report.contains("files: 2"), "{report}");
+        assert!(report.contains("files: 3"), "{report}");
         assert!(report.contains("1-10"), "{report}");
         assert!(report.contains("11-50"), "{report}");
         assert!(report.contains("keep.rs"), "{report}");

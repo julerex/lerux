@@ -20,9 +20,9 @@ mod shell_key;
 mod worker;
 
 pub use bitmap::{
-    paint_chrome, Bitmap, Color, PixelLine, Rect, ADDRESS_BYTES, ADDRESS_ROWS, CHROME_TEXT,
-    FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT, STRIP, TAB_STRIP_PX,
-    TOOLBAR, TOOLBAR_PX,
+    paint_chrome, Bitmap, Color, PixelLine, Rect, TabPaint, ADDRESS_BYTES, ADDRESS_ROWS,
+    CHROME_TEXT, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT, STRIP,
+    TAB_STRIP_PX, TOOLBAR, TOOLBAR_PX,
 };
 pub use control::{
     control_page_zeroed, ControlPage, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, BROWSER_UI_KEY_CHANNEL,

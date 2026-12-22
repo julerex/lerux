@@ -22,7 +22,7 @@ pub use css::{
     StyleRule, StyleSheet, Value,
 };
 pub use layout::{AnonymousBox, BlockBox, LayoutBox, LayoutTree, LineBox};
-pub use page::{Fetch, Page, Raster, Session};
+pub use page::{Fetch, Page, Raster, Session, TAB_CAP};
 pub use painting::{Hit, Paintable, PaintableBox, PaintableText, PaintableTree, StackingContext};
 pub use script::{
     run_dom, run_dom_stream, run_dom_with, run_dom_worker, Hook, MessageSlot, Task, TaskQueue,

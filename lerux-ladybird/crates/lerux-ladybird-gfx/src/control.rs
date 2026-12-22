@@ -78,13 +78,19 @@ pub struct ControlPage {
     /// Length of the URL the address line shows after a navigation.
     pub url_len: u32,
     pub url_bytes: [u8; CMD_CAP],
-    /// Low byte is the tab count, 1 or 2. The next byte is the active index.
+    /// Low byte is the tab count, at most 4. The next byte is the active index.
     pub tabs: u32,
+    /// Length of each tab title. Zero means that slot is empty.
+    pub tab_label_len: [u8; 4],
+    /// Short titles painted on the tab strip.
+    pub tab_labels: [[u8; 12]; 4],
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
 const _: () = assert!(align_of::<ControlPage>() <= 8);
-const _: () = assert!(size_of::<ControlPage>() == size_of::<[u32; 8]>() + TITLE_CAP + 2 * CMD_CAP);
+const _: () = assert!(
+    size_of::<ControlPage>() == size_of::<[u32; 8]>() + TITLE_CAP + 2 * CMD_CAP + 4 + 12 * 4
+);
 
 /// A zeroed control page. Padding stays zero.
 #[must_use]
@@ -148,7 +154,28 @@ impl ControlPage {
 
     /// Record how many top-level tabs exist and which one is painted.
     pub fn set_tabs(&mut self, count: u32, active: u32) {
-        self.tabs = count.min(2) | (active.min(1) << 8);
+        self.tabs = count.min(4) | (active.min(3) << 8);
+    }
+
+    /// Store one tab title. An index past the strip is ignored.
+    pub fn set_tab_label(&mut self, index: usize, bytes: &[u8]) {
+        let Some(slot) = self.tab_labels.get_mut(index) else {
+            return;
+        };
+        let n = bytes.len().min(slot.len());
+        slot[..n].copy_from_slice(&bytes[..n]);
+        slot[n..].fill(0);
+        self.tab_label_len[index] = u8::try_from(n).unwrap_or(0);
+    }
+
+    /// The title stored for tab `index`.
+    #[must_use]
+    pub fn tab_label(&self, index: usize) -> &[u8] {
+        let Some(slot) = self.tab_labels.get(index) else {
+            return b"";
+        };
+        let n = usize::from(self.tab_label_len.get(index).copied().unwrap_or(0));
+        &slot[..n.min(slot.len())]
     }
 
     /// Tab count stored by [`Self::set_tabs`]. Zero means one tab.

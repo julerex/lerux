@@ -1169,11 +1169,22 @@ pub const CHROME_TEXT: Color = Color {
     a: 0xFF,
 };
 
-/// Paint the empty chrome band and copy `page` beneath it.
+/// Titles painted on the tab strip. Empty slots are skipped.
+pub struct TabPaint<'a> {
+    /// Occupied tabs, at most four.
+    pub count: u32,
+    /// Index of the tab whose page is showing.
+    pub active: u32,
+    /// Short titles, one per slot.
+    pub titles: [&'a [u8]; 4],
+}
+
+/// Paint the chrome band and copy `page` beneath it.
 ///
-/// `address` is drawn in the toolbar. Missing glyphs are skipped. Returns
-/// false when `scanout` cannot hold the band plus the page.
-pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8]) -> bool {
+/// `address` is drawn in the toolbar. The tab strip shows `tabs`. Missing
+/// glyphs are skipped. Returns false when `scanout` cannot hold the band
+/// plus the page.
+pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8], tabs: &TabPaint<'_>) -> bool {
     {
         let Some(mut bitmap) = Bitmap::new(scanout, FRAME_WIDTH, FRAME_HEIGHT + ADDRESS_ROWS)
         else {
@@ -1184,6 +1195,7 @@ pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8]) -> bool {
         let toolbar = i32::try_from(TOOLBAR_PX).unwrap_or(0);
         bitmap.fill_rect(Rect::new(0, 0, width, strip), STRIP);
         bitmap.fill_rect(Rect::new(0, strip, width, toolbar), TOOLBAR);
+        paint_tabs(&mut bitmap, width, tabs);
         let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
         let mut cursor = 8;
         for &byte in address {
@@ -1197,6 +1209,49 @@ pub fn paint_chrome(scanout: &mut [u8], page: &[u8], address: &[u8]) -> bool {
         }
     }
     copy_page(scanout, page)
+}
+
+fn paint_tabs(bitmap: &mut Bitmap<'_>, width: i32, tabs: &TabPaint<'_>) {
+    let count = tabs.count.clamp(1, 4);
+    let tab_width = 64;
+    let mut x = 8;
+    for index in 0..count {
+        let active = index == tabs.active;
+        let fill = if active { TOOLBAR } else { STRIP };
+        bitmap.fill_rect(Rect::new(x, 5, tab_width, 30), fill);
+        let title = tabs
+            .titles
+            .get(usize::try_from(index).unwrap_or(0))
+            .copied()
+            .unwrap_or(b"");
+        let mut cursor = x + 6;
+        for &byte in title {
+            if cursor > x + tab_width - 16 {
+                break;
+            }
+            if let Some(mark) = crate::font::glyph(byte as char) {
+                mark.paint(bitmap, cursor, 16, CHROME_TEXT);
+            }
+            cursor += crate::font::GLYPH_WIDTH;
+        }
+        // Close glyph. The active tab's mark is ink; the others stay muted.
+        let mark = if active { CHROME_TEXT } else { STRIP };
+        bitmap.set_pixel(x + tab_width - 10, 18, mark);
+        bitmap.set_pixel(x + tab_width - 8, 20, mark);
+        bitmap.set_pixel(x + tab_width - 10, 22, mark);
+        bitmap.set_pixel(x + tab_width - 8, 18, mark);
+        bitmap.set_pixel(x + tab_width - 10, 20, mark);
+        x += tab_width + 4;
+        if x > width - 16 {
+            break;
+        }
+    }
+    if count < 4 {
+        for dx in 0..5 {
+            bitmap.set_pixel(x + dx, 18, CHROME_TEXT);
+            bitmap.set_pixel(x + 2, 16 + dx, CHROME_TEXT);
+        }
+    }
 }
 
 fn copy_page(dest: &mut [u8], page: &[u8]) -> bool {

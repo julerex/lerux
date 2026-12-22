@@ -419,15 +419,22 @@ fn a_blank_target_opens_the_second_tab_and_select_returns() {
     assert!(session.select_other());
     assert_eq!(session.document().title_text(), "home");
     assert_eq!(session.tab_active(), 0);
+    assert!(session.open_tab());
+    assert!(session.open_tab());
+    assert!(!session.open_tab());
+    assert_eq!(session.tab_count(), 4);
+    while session.document().title_text() != "home" {
+        assert!(session.select_other());
+    }
     assert!(!session.activate(
         |next| {
-            panic!("held slots must not fetch {}", next.path());
+            panic!("a full strip must not fetch {}", next.path());
         },
         |_| None
     ));
     assert_eq!(session.document().title_text(), "home");
-    assert!(session.select_other());
-    assert_eq!(session.document().title_text(), "other");
+    assert!(session.close_tab());
+    assert_eq!(session.tab_count(), 3);
 }
 
 #[test]

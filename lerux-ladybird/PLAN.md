@@ -400,7 +400,15 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Exit:** A host test paints the band and checks that page pixel 0 is the first document pixel, at y=75. `just test-ladybird` still prints `title lerux` and `pixel 000000ff`.
 
-**Status note:** The scanout is 320 by 139. The graphics client mapping is `0x2_C000` so the `0x2_B700` bitmap is page-rounded. `browser_ui` paints the same band into the Z97 firmware framebuffer. The tab strip and toolbar are empty of buttons. The address text is drawn in the toolbar. The page bitmap stays 320 by 64.
+**Status note:** The scanout is 320 by 139. The graphics client mapping is `0x2_C000` so the `0x2_B700` bitmap is page-rounded. `browser_ui` paints the same band into the Z97 firmware framebuffer. The address text is drawn in the toolbar. The page bitmap stays 320 by 64.
+
+## Milestone 22 — Tab strip
+
+**Ladybird:** the Quiet tab strip. An active tab joins the toolbar. A close mark sits on the tab. A new-tab mark follows the last tab.
+
+**Exit:** A host test opens tabs until the cap of four, then refuses another. `]` still switches. `just test-ladybird` still reaches `title other` and returns to `title home`.
+
+**Status note:** `Ctrl+T` is serial byte `0x14` and opens an empty tab. `Ctrl+W` is `0x17` and closes the active tab, leaving the last one. `Ctrl+Tab` is serial byte `0x1c`, and `]` remains the smoke's next-tab key. `target="_blank"` uses a free slot. A full strip leaves the current tab in place.
 
 ## Out of scope
 

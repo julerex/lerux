@@ -29,8 +29,8 @@ use lerux_cothread::{
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 use lerux_ladybird_gfx::ShellNote;
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, PixelLine, BITMAP_VADDR, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
-    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
+    Bitmap, ControlPage, PixelLine, TabPaint, BITMAP_VADDR, CMD_CAP, CMD_KEY, CMD_NAVIGATE,
+    CMD_POINTER, CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, TITLE_CAP,
 };
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 use lerux_ladybird_gfx::{
@@ -255,12 +255,10 @@ fn show_paint() {
         address[..n].copy_from_slice(&line.bytes[..n]);
         n
     };
-    let tabs = control_page().tab_count();
-    let active = control_page().tab_active();
     #[cfg(feature = "board-pc_z97_d3h_i217")]
-    present_frame(&address[..address_len], tabs, active);
+    show_tabs(&address[..address_len]);
     #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
-    if present_frame(&address[..address_len], tabs, active).is_err() {
+    if show_tabs(&address[..address_len]).is_err() {
         return;
     }
     if let Some(line) = pixel {
@@ -296,22 +294,58 @@ fn redraw() {
         address[..len].copy_from_slice(&line.bytes[..len]);
         len
     };
-    desk::present(&address[..len]);
+    show_tabs(&address[..len]);
+}
+
+fn tab_paint() -> (u32, u32, [[u8; 12]; 4], [usize; 4]) {
+    let page = control_page();
+    let mut titles = [[0u8; 12]; 4];
+    let mut lens = [0usize; 4];
+    for index in 0..4 {
+        let label = page.tab_label(index);
+        let n = label.len().min(12);
+        titles[index][..n].copy_from_slice(&label[..n]);
+        lens[index] = n;
+    }
+    (page.tab_count(), page.tab_active(), titles, lens)
+}
+
+fn tab_view<'a>(
+    count: u32,
+    active: u32,
+    titles: &'a [[u8; 12]; 4],
+    lens: &[usize; 4],
+) -> TabPaint<'a> {
+    TabPaint {
+        count,
+        active,
+        titles: [
+            &titles[0][..lens[0]],
+            &titles[1][..lens[1]],
+            &titles[2][..lens[2]],
+            &titles[3][..lens[3]],
+        ],
+    }
 }
 
 #[cfg(feature = "board-pc_z97_d3h_i217")]
-fn present_frame(address: &[u8], tabs: u32, active: u32) {
-    let _ = (tabs, active);
-    desk::present(address);
+fn show_tabs(address: &[u8]) {
+    let (count, active, titles, lens) = tab_paint();
+    desk::present(address, &tab_view(count, active, &titles, &lens));
 }
 
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
-fn present_frame(address: &[u8], tabs: u32, active: u32) -> Result<(), ()> {
-    gpu::present(address, tabs, active)
+fn show_tabs(address: &[u8]) -> Result<(), ()> {
+    let (count, active, titles, lens) = tab_paint();
+    gpu::present(address, &tab_view(count, active, &titles, &lens))
 }
 
 fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
     let line = address_line();
+    if matches!(byte, 0x14 | 0x17 | 0x1c) {
+        *key = Some(byte);
+        return;
+    }
     if line.focused {
         match byte {
             0x1b => {

@@ -124,3 +124,15 @@ fn a_flex_item_iframe_searches_the_child() {
     assert!(contains(&text, b"childtext"));
     assert!(contains(&text, b"parent"));
 }
+
+#[test]
+fn a_nested_flex_keeps_an_inline_iframe_fallback() {
+    let parent = Document::parse(
+        "<html><head><style>.row { display: flex } .inner { display: flex } iframe { display: inline }</style></head><body><div class=row><div class=inner><iframe>fallback</iframe></div></div><p>parent</p></body></html>",
+    );
+    let child = Document::parse("<body><p>childtext</p></body>");
+    let text = painted_text(&parent, Some(&child));
+    assert!(contains(&text, b"fallback"));
+    assert!(!contains(&text, b"childtext"));
+    assert!(contains(&text, b"parent"));
+}

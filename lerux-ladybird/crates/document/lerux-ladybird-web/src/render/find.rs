@@ -185,10 +185,7 @@ fn has_iframe_in(children: &[StyledNode<'_>], item: bool) -> bool {
         StyledNode::Element(element) => {
             element.style().display() != Display::None
                 && ((element.element().name() == "iframe" && iframe_painted(element, item))
-                    || has_iframe_in(
-                        element.children(),
-                        matches!(element.style().display(), Display::Flex | Display::Grid),
-                    ))
+                    || has_iframe_in(element.children(), boxes_items(element, item)))
         }
     })
 }
@@ -201,8 +198,18 @@ fn iframe_box(element: &StyledElement<'_>) -> bool {
 }
 
 /// Flex and grid layout make a box for a non-`none` item even when its display is inline.
+/// A flex or grid element that is itself a flex item is laid out by `layout_shrink`,
+/// so its children are not boxed that way.
 fn iframe_painted(element: &StyledElement<'_>, item: bool) -> bool {
     iframe_box(element) || item
+}
+
+fn boxes_items(element: &StyledElement<'_>, flex_item: bool) -> bool {
+    match element.style().display() {
+        Display::Grid => true,
+        Display::Flex => !flex_item,
+        Display::None | Display::Block | Display::Inline => false,
+    }
 }
 
 const HIDE_IFRAME: u8 = 1;
@@ -241,7 +248,7 @@ fn walk(children: &[StyledNode<'_>], out: &mut Vec<u8>, covered: &mut bool, flag
                 if element.style().display() == Display::Flex {
                     next |= FLEX_ITEM;
                 }
-                if matches!(element.style().display(), Display::Flex | Display::Grid) {
+                if boxes_items(element, flags & FLEX_ITEM != 0) {
                     next |= BOX_ITEM;
                 }
                 walk(element.children(), out, covered, next);

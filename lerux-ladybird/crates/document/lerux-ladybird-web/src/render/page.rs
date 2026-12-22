@@ -552,8 +552,8 @@ impl Session {
     ) -> bool {
         let ok = self.active_page().navigate_with(url, load, image);
         if ok {
+            self.note_replaced();
             self.active_page().remember();
-            self.note_current();
         }
         ok
     }
@@ -656,6 +656,12 @@ impl Session {
         self.memory.add(&url, &title, folder)
     }
 
+    fn note_replaced(&mut self) {
+        if self.active_ref().replaced {
+            self.note_current();
+        }
+    }
+
     fn note_current(&mut self) {
         let url = self.active_ref().url().map(ToString::to_string);
         let title = self.document().title_text().to_string();
@@ -728,8 +734,8 @@ impl Session {
             .active_page()
             .navigate_with_scripts(url, load, image, scripts);
         if ok {
+            self.note_replaced();
             self.active_page().remember();
-            self.note_current();
         }
         ok
     }
@@ -771,8 +777,8 @@ impl Session {
         }
         let ok = self.active_page().activate(load, image);
         if ok {
+            self.note_replaced();
             self.active_page().remember();
-            self.note_current();
         }
         ok
     }

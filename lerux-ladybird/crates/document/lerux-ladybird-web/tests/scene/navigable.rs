@@ -415,6 +415,8 @@ fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
         session.bookmark(0),
         Some(("https://host:8443/a.html", "a", Some("later")))
     );
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| None));
+    assert!(session.visit(1).is_none());
     assert!(!session.bookmark_current(None));
 }
 

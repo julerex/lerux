@@ -285,21 +285,8 @@ fn on_key(byte: u8) {
     {
         return;
     }
-    if byte == 0x06 {
-        submit(CMD_FIND, &[byte]);
-        FIND_OPEN.store(!find_open, Ordering::Relaxed);
+    if take_find(byte, find_open) {
         return;
-    }
-    if find_open {
-        if byte == 0x1b {
-            submit(CMD_FIND, &[byte]);
-            FIND_OPEN.store(false, Ordering::Relaxed);
-            return;
-        }
-        if !find_passes_shortcut(byte) {
-            submit(CMD_FIND, &[byte]);
-            return;
-        }
     }
     let mut navigate = [0u8; CMD_CAP];
     let mut navigate_len = 0;
@@ -425,6 +412,29 @@ fn show_tabs(address: &[u8]) -> Result<(), ()> {
 /// Shortcuts that still reach the page while the find bar is open.
 fn find_passes_shortcut(byte: u8) -> bool {
     matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c | b']')
+}
+
+/// `0x06` opens and closes the bar. While it is open, Escape closes it and
+/// every byte except a page shortcut stays in the query.
+fn take_find(byte: u8, find_open: bool) -> bool {
+    if byte == 0x06 {
+        submit(CMD_FIND, &[byte]);
+        FIND_OPEN.store(!find_open, Ordering::Relaxed);
+        return true;
+    }
+    if !find_open {
+        return false;
+    }
+    if byte == 0x1b {
+        submit(CMD_FIND, &[byte]);
+        FIND_OPEN.store(false, Ordering::Relaxed);
+        return true;
+    }
+    if !find_passes_shortcut(byte) {
+        submit(CMD_FIND, &[byte]);
+        return true;
+    }
+    false
 }
 
 fn edit_address(

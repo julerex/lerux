@@ -14,8 +14,8 @@ use sel4_microkit::Channel;
 
 use lerux_cothread::microkit_cothread_wait_on_channel;
 use lerux_ladybird_gfx::{
-    paint_chrome, BarPaint, PopupPaint, TabPaint, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, FRAME_BYTES,
-    FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT,
+    paint_chrome, BarPaint, PopupPaint, TabPaint, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL,
+    FRAME_BYTES, FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT,
 };
 use lerux_sddf::{
     gpu_dequeue_resp, gpu_enqueue_req, gpu_formats_t, gpu_image, gpu_queue_handle_t,
@@ -132,12 +132,7 @@ fn transfer_frame(rect: gpu_rect_t) -> Result<(), ()> {
     submit(flush)
 }
 
-fn paint_client(
-    address: &[u8],
-    tabs: &TabPaint<'_>,
-    popup: &PopupPaint<'_>,
-    bar: &BarPaint<'_>,
-) {
+fn paint_client(address: &[u8], tabs: &TabPaint<'_>, popup: &PopupPaint<'_>, bar: &BarPaint<'_>) {
     // SAFETY: the page bitmap is `FRAME_BYTES`. The client buffer holds the
     // chrome band and that page. Display info has already returned.
     let page = unsafe { core::slice::from_raw_parts(BITMAP_VADDR as *const u8, FRAME_BYTES) };

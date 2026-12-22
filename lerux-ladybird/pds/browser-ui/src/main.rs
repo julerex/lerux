@@ -285,7 +285,7 @@ fn on_key(byte: u8) {
     {
         return;
     }
-    if take_find(byte, find_open) {
+    if find_takes_key(byte, find_open) {
         return;
     }
     let mut navigate = [0u8; CMD_CAP];
@@ -412,6 +412,29 @@ fn show_tabs(address: &[u8]) -> Result<(), ()> {
 /// Shortcuts that still reach the page while the find bar is open.
 fn find_passes_shortcut(byte: u8) -> bool {
     matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c | b']')
+}
+
+/// Find owns the key when the bar is open, or when `0x06` can open it.
+///
+/// A closed bar leaves `0x06` for the menu, the title editor, and a pending
+/// bookmarks chord. While the bar is open, `]` still reaches the page even
+/// when the address line is focused.
+fn find_takes_key(byte: u8, find_open: bool) -> bool {
+    if find_open {
+        if take_find(byte, true) {
+            return true;
+        }
+        if byte == b']' {
+            submit(CMD_KEY, &[byte]);
+            return true;
+        }
+        return false;
+    }
+    if byte != 0x06 || star().on || ladybird_menu().is_open() || BAR_FOLLOW.load(Ordering::Relaxed)
+    {
+        return false;
+    }
+    take_find(byte, false)
 }
 
 /// `0x06` opens and closes the bar. While it is open, Escape closes it and

@@ -382,10 +382,7 @@ fn show_tabs(address: &[u8]) -> Result<(), ()> {
 }
 
 fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
-    if byte == 0x01 || ladybird_menu().is_open() {
-        if ladybird_menu().key(byte) == MenuAction::NewTab {
-            *key = Some(0x14);
-        }
+    if take_menu(byte, key) {
         return;
     }
     if matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c) {
@@ -426,6 +423,16 @@ fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &m
         return;
     }
     *key = Some(byte);
+}
+
+fn take_menu(byte: u8, key: &mut Option<u8>) -> bool {
+    if byte != 0x01 && !ladybird_menu().is_open() {
+        return false;
+    }
+    if ladybird_menu().key(byte) == MenuAction::NewTab {
+        *key = Some(0x14);
+    }
+    true
 }
 
 fn copy_shown(out: &mut [u8]) -> usize {

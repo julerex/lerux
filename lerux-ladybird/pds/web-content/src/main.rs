@@ -29,8 +29,9 @@ use lerux_cothread::{
 };
 use lerux_ladybird_gfx::{
     Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
-    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, WEB_CONTENT_KEY_CHANNEL,
-    WEB_CONTENT_PAINT_CHANNEL, WEB_CONTENT_WORKER_CHANNEL, WORKER_STATE_OK, WORKER_VADDR,
+    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, SUGGEST_CAP, SUGGEST_SLOTS,
+    WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL, WEB_CONTENT_WORKER_CHANNEL,
+    WORKER_STATE_OK, WORKER_VADDR,
 };
 use lerux_ladybird_html::Document;
 use lerux_ladybird_http::{
@@ -149,6 +150,9 @@ fn on_navigate(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     if prepare(session, text) {
         queue.enqueue_paint();
         drain(session, queue);
+    } else {
+        control_page().nav_err = 1;
+        paint_current(session, false);
     }
 }
 
@@ -374,10 +378,10 @@ fn publish(session: &Session, failed: bool) {
         lens[packed] = n;
         packed += 1;
     }
-    let mut suggest = [[0u8; 64]; 12];
-    let mut suggest_len = [0usize; 12];
+    let mut suggest = [[0u8; SUGGEST_CAP]; SUGGEST_SLOTS];
+    let mut suggest_len = [0usize; SUGGEST_SLOTS];
     let suggest_n = fill_suggestions(session, &mut suggest, &mut suggest_len);
-    let mut suggest_rows: [&[u8]; 12] = [b""; 12];
+    let mut suggest_rows: [&[u8]; SUGGEST_SLOTS] = [b""; SUGGEST_SLOTS];
     for index in 0..suggest_n {
         suggest_rows[index] = &suggest[index][..suggest_len[index]];
     }
@@ -391,25 +395,30 @@ fn publish(session: &Session, failed: bool) {
         page.set_tab_label(index, &labels[index][..lens[index]]);
     }
     page.set_suggestions(&suggest_rows[..suggest_n]);
+    page.nav_err = 0;
     page.bump_paint();
     fence(Ordering::Release);
     page.state = CONTROL_STATE_PAINTED;
     Channel::new(PAINT_CH).notify();
 }
 
-fn fill_suggestions(session: &Session, buf: &mut [[u8; 64]; 12], lens: &mut [usize; 12]) -> usize {
+fn fill_suggestions(
+    session: &Session,
+    buf: &mut [[u8; SUGGEST_CAP]; SUGGEST_SLOTS],
+    lens: &mut [usize; SUGGEST_SLOTS],
+) -> usize {
     let mut n = 0;
     let mut keep = |url: &str| {
-        if n >= 12 || url.is_empty() {
+        if n >= SUGGEST_SLOTS || url.is_empty() {
             return;
         }
         let bytes = url.as_bytes();
+        let take = bytes.len().min(SUGGEST_CAP);
         for prev in 0..n {
-            if lens[prev] == bytes.len() && buf[prev][..bytes.len()] == *bytes {
+            if lens[prev] == take && buf[prev][..take] == bytes[..take] {
                 return;
             }
         }
-        let take = bytes.len().min(64);
         buf[n][..take].copy_from_slice(&bytes[..take]);
         lens[n] = take;
         n += 1;

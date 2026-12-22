@@ -57,8 +57,9 @@ pub const CMD_POINTER: u32 = 3;
 /// Command bytes. A URL or one key.
 pub const CMD_CAP: usize = 128;
 
-/// One suggestion stored on the control page.
-pub const SUGGEST_CAP: usize = 64;
+/// One suggestion stored on the control page. Matches [`CMD_CAP`] so a pick
+/// can load the stored URL.
+pub const SUGGEST_CAP: usize = CMD_CAP;
 
 /// Suggestions `web_content` publishes for the omnibox. The popup shows six.
 pub const SUGGEST_SLOTS: usize = 12;
@@ -99,6 +100,8 @@ pub struct ControlPage {
     pub suggest_len: [u8; SUGGEST_SLOTS],
     /// Recent visit and bookmark URLs, newest visit first.
     pub suggest: [[u8; SUGGEST_CAP]; SUGGEST_SLOTS],
+    /// Non-zero when the last address load did not paint a new document.
+    pub nav_err: u32,
 }
 
 const _: () = assert!(size_of::<ControlPage>() <= CONTROL_REGION_SIZE);
@@ -113,6 +116,7 @@ const _: () = assert!(
             + 4
             + SUGGEST_SLOTS
             + SUGGEST_CAP * SUGGEST_SLOTS
+            + 4
 );
 
 /// A zeroed control page. Padding stays zero.
@@ -455,9 +459,10 @@ pub fn commit_target(visible: &[u8], out: &mut [u8]) -> usize {
         return n;
     }
     let prefix = b"https://";
-    let n = prefix.len().min(out.len());
-    out[..n].copy_from_slice(&prefix[..n]);
-    let rest = out.len().saturating_sub(n).min(visible.len());
-    out[n..n + rest].copy_from_slice(&visible[..rest]);
-    n + rest
+    if prefix.len().saturating_add(visible.len()) > out.len() {
+        return 0;
+    }
+    out[..prefix.len()].copy_from_slice(prefix);
+    out[prefix.len()..prefix.len() + visible.len()].copy_from_slice(visible);
+    prefix.len() + visible.len()
 }

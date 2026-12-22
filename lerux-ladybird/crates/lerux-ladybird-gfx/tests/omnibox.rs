@@ -23,6 +23,13 @@ fn escape_restores_the_query_and_enter_commits_the_visible_text() {
 }
 
 #[test]
+fn a_schemeless_commit_that_does_not_fit_is_refused() {
+    let visible = [b'a'; 121];
+    let mut out = [0u8; 128];
+    assert_eq!(commit_target(&visible, &mut out), 0);
+}
+
+#[test]
 fn the_popup_stops_at_six_rows() {
     let mut field = Omnibox::new();
     let rows: [&[u8]; 8] = [

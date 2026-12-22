@@ -48,7 +48,13 @@ fn a_packed_strip_paints_the_live_tab_after_a_hole() {
         can_back: false,
         can_forward: false,
     };
-    assert!(paint_chrome(&mut scanout, &page, b"", &tabs));
+    assert!(paint_chrome(
+        &mut scanout,
+        &page,
+        b"",
+        &tabs,
+        &popup_closed()
+    ));
     let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");
     assert_eq!(view.pixel(10, 10), Some(TOOLBAR));
 }

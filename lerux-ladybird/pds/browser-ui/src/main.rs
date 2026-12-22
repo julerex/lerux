@@ -246,6 +246,9 @@ fn show_paint() {
         emit(b"script err\n");
     }
     say_title(&title);
+    if control_page().nav_err != 0 {
+        address_line().focused = true;
+    }
     adopt_location();
     let mut address = [0u8; CMD_CAP];
     let address_len = copy_shown(&mut address);
@@ -268,6 +271,7 @@ fn on_key(byte: u8) {
     let mut navigate = [0u8; CMD_CAP];
     let mut navigate_len = 0;
     let mut key = None;
+    let was_focused = address_line().focused;
     edit_address(byte, &mut navigate, &mut navigate_len, &mut key);
     if navigate_len > 0 {
         submit(CMD_NAVIGATE, &navigate[..navigate_len]);
@@ -275,7 +279,7 @@ fn on_key(byte: u8) {
     if let Some(byte) = key {
         submit(CMD_KEY, &[byte]);
     }
-    if address_line().focused {
+    if address_line().focused || was_focused {
         let mut address = [0u8; CMD_CAP];
         let n = copy_shown(&mut address);
         paint_address(&address[..n]);
@@ -376,12 +380,16 @@ fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &m
             0x0e => line.box_.move_pick(1),
             0x10 => line.box_.move_pick(-1),
             b'\r' | b'\n' => {
-                *navigate_len = commit_target(line.box_.shown(), navigate);
-                line.box_.escape();
-                line.focused = false;
+                let n = commit_target(line.box_.shown(), navigate);
+                if n > 0 {
+                    *navigate_len = n;
+                    line.box_.escape();
+                    line.focused = false;
+                }
             }
             0x7f | 0x08 => line.box_.backspace(&refs),
             b'\t' => {
+                line.box_.escape();
                 line.focused = false;
                 *key = Some(b'\t');
             }

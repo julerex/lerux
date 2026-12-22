@@ -275,19 +275,31 @@ fn show_paint() {
 }
 
 fn on_key(byte: u8) {
+    let find_open = FIND_OPEN.load(Ordering::Relaxed);
+    // A query may start with `P`. Pointer samples wait until the find bar closes.
     if !ladybird_menu().is_open()
         && !star().on
         && !BAR_FOLLOW.load(Ordering::Relaxed)
+        && (pointer_parse().on || !find_open)
         && take_pointer(byte)
     {
         return;
     }
-    if byte == 0x06 || FIND_OPEN.load(Ordering::Relaxed) {
+    if byte == 0x06 {
         submit(CMD_FIND, &[byte]);
-        if byte == 0x06 {
-            FIND_OPEN.store(!FIND_OPEN.load(Ordering::Relaxed), Ordering::Relaxed);
-        }
+        FIND_OPEN.store(!find_open, Ordering::Relaxed);
         return;
+    }
+    if find_open {
+        if byte == 0x1b {
+            submit(CMD_FIND, &[byte]);
+            FIND_OPEN.store(false, Ordering::Relaxed);
+            return;
+        }
+        if !find_passes_shortcut(byte) {
+            submit(CMD_FIND, &[byte]);
+            return;
+        }
     }
     let mut navigate = [0u8; CMD_CAP];
     let mut navigate_len = 0;
@@ -408,6 +420,11 @@ fn show_tabs(address: &[u8]) -> Result<(), ()> {
         &view,
         &bar,
     )
+}
+
+/// Shortcuts that still reach the page while the find bar is open.
+fn find_passes_shortcut(byte: u8) -> bool {
+    matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c | b']')
 }
 
 fn edit_address(

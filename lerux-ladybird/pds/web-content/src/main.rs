@@ -167,6 +167,7 @@ fn apply_find(session: &Session, find: &mut FindBar, byte: u8) {
             0x0e => find.next(),
             0x10 => find.prev(),
             0x03 => find.toggle_case(&text),
+            0x1b => find.toggle_open(),
             0x7f | 0x08 => find.backspace(&text),
             byte if (0x20..0x7f).contains(&byte) => find.push(byte, &text),
             _ => {}

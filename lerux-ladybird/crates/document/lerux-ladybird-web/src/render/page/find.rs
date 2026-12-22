@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 
 use lerux_ladybird_html::Document;
 
+use super::iframe_rect;
 use crate::{Display, StyleSheet, StyledDocument, StyledElement, StyledNode};
 
 /// Byte search of `text`. `case` keeps ASCII case.
@@ -147,11 +148,11 @@ pub fn visible_text_with(document: &Document, hide_iframe: bool) -> Vec<u8> {
 
 /// Text the page paints, including a loaded iframe child when that iframe has a box.
 ///
-/// A child whose iframe generates no box is left out. Fallback text stays on
-/// every iframe the child does not cover.
+/// A child whose iframe generates no box, or whose box has no area, is left
+/// out. Fallback text stays on every iframe the child does not cover.
 #[must_use]
 pub fn painted_text(document: &Document, child: Option<&Document>) -> Vec<u8> {
-    let hide = child.is_some() && iframe_shown(document);
+    let hide = child.is_some() && iframe_covers(document);
     let mut out = visible_text_with(document, hide);
     if hide && let Some(child) = child {
         out.extend_from_slice(&visible_text(child));
@@ -171,24 +172,17 @@ fn with_styled<R>(document: &Document, visit: impl FnOnce(&[StyledNode<'_>]) -> 
     Some(visit(styled.children()))
 }
 
-fn iframe_shown(document: &Document) -> bool {
-    with_styled(document, has_iframe).unwrap_or(false)
-}
-
-fn has_iframe(children: &[StyledNode<'_>]) -> bool {
-    has_iframe_in(children, Inner::Flow)
-}
-
-fn has_iframe_in(children: &[StyledNode<'_>], parent: Inner) -> bool {
-    let item = parent.boxes_items();
-    children.iter().any(|child| match child {
-        StyledNode::Text(_) => false,
-        StyledNode::Element(element) => {
-            element.style().display() != Display::None
-                && ((element.element().name() == "iframe" && iframe_painted(element, item))
-                    || has_iframe_in(element.children(), inner(element, parent)))
-        }
-    })
+/// The child is searched only when the iframe box has a positive width and height.
+fn iframe_covers(document: &Document) -> bool {
+    let sheet = match StyleSheet::parse(&document.embedded_style()) {
+        Ok(sheet) => sheet,
+        Err(_) => match StyleSheet::parse("") {
+            Ok(sheet) => sheet,
+            Err(_) => return false,
+        },
+    };
+    let styled = StyledDocument::new(document, &sheet);
+    iframe_rect(styled.layout().children()).is_some_and(|rect| rect.width > 0 && rect.height > 0)
 }
 
 fn iframe_box(element: &StyledElement<'_>) -> bool {

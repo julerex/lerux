@@ -1256,7 +1256,7 @@ fn first_iframe_src(document: &Document) -> Option<&str> {
     walk(document.children())
 }
 
-fn iframe_rect(boxes: &[LayoutBox<'_, '_>]) -> Option<Rect> {
+pub(super) fn iframe_rect(boxes: &[LayoutBox<'_, '_>]) -> Option<Rect> {
     for layout_box in boxes {
         match layout_box {
             LayoutBox::Block(block) => {

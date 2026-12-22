@@ -1261,17 +1261,7 @@ pub fn paint_chrome(
         paint_tabs(&mut bitmap, width, tabs);
         paint_nav(&mut bitmap, strip, tabs);
         let text_y = strip + (toolbar - crate::font::GLYPH_HEIGHT) / 2;
-        let mut cursor = 112;
-        let limit = if tabs.downloads > 0 { 292 } else { width - 8 };
-        for &byte in address {
-            if cursor + crate::font::GLYPH_WIDTH > limit {
-                break;
-            }
-            if let Some(mark) = crate::font::glyph(byte as char) {
-                mark.paint(&mut bitmap, cursor, text_y, CHROME_TEXT);
-            }
-            cursor += crate::font::GLYPH_WIDTH;
-        }
+        paint_address(&mut bitmap, address, text_y, width, tabs.downloads);
         if tabs.downloads > 0 {
             paint_downloads(&mut bitmap, strip);
         }
@@ -1391,6 +1381,24 @@ fn paint_reload(bitmap: &mut Bitmap<'_>, x: i32, y: i32) {
     }
     for row in 8..19 {
         bitmap.set_pixel(x + 16, y + row - 8, CHROME_TEXT);
+    }
+}
+
+/// Paint the address. With no download button, a glyph that starts at the
+/// right edge is kept. With the button shown, the address stops before it.
+fn paint_address(bitmap: &mut Bitmap<'_>, address: &[u8], text_y: i32, width: i32, downloads: u32) {
+    let mut cursor = 112;
+    for &byte in address {
+        if downloads > 0 && cursor + crate::font::GLYPH_WIDTH > 292 {
+            break;
+        }
+        if let Some(mark) = crate::font::glyph(byte as char) {
+            mark.paint(bitmap, cursor, text_y, CHROME_TEXT);
+        }
+        cursor += crate::font::GLYPH_WIDTH;
+        if downloads == 0 && cursor > width - 8 {
+            break;
+        }
     }
 }
 

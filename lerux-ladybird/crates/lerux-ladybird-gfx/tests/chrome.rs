@@ -187,3 +187,31 @@ fn a_long_address_stops_before_the_download_button() {
     assert_eq!(view.pixel(300, 49), Some(CHROME_TEXT));
     assert_ne!(view.pixel(288, 49), Some(CHROME_TEXT));
 }
+
+#[test]
+fn a_long_address_keeps_the_last_glyph_when_downloads_are_empty() {
+    let page = vec![0xff; FRAME_BYTES];
+    let mut scanout = vec![0; SCANOUT_BYTES];
+    let tabs = TabPaint {
+        count: 1,
+        active: 0,
+        titles: [b"lerux", b"", b"", b""],
+        can_back: false,
+        can_forward: false,
+        menu: 0,
+        find: 0,
+        downloads: 0,
+    };
+    let address = [b'a'; 40];
+    assert!(paint_chrome(
+        &mut scanout,
+        &page,
+        &address,
+        &tabs,
+        &popup_closed(),
+        &bar_closed()
+    ));
+    let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");
+    // The last kept cell starts at x=312. `a` inks column 2 of that cell.
+    assert_eq!(view.pixel(314, 53), Some(CHROME_TEXT));
+}

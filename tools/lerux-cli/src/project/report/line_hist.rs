@@ -104,10 +104,11 @@ fn visit_dir(
         if file_type.is_symlink() {
             continue;
         }
+        if skip_name(&path) {
+            continue;
+        }
         if file_type.is_dir() {
-            if !skip_dir(&path) {
-                stack.push(path);
-            }
+            stack.push(path);
             continue;
         }
         if file_type.is_file()
@@ -122,7 +123,7 @@ fn visit_dir(
     Ok(())
 }
 
-fn skip_dir(path: &Path) -> bool {
+fn skip_name(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| SKIP_DIRS.contains(&name))
@@ -225,6 +226,9 @@ mod tests {
         fs::create_dir_all(root.join("crate/target")).unwrap();
         write_lines(&root.join("crate/target/gen.rs"), 90);
         fs::write(root.join("blob.bin"), [0, 1, 2, b'\n']).unwrap();
+        fs::write(root.join(".git"), "gitdir: /tmp/worktree\n").unwrap();
+        fs::create_dir_all(root.join("nested")).unwrap();
+        fs::write(root.join("nested/.git"), "gitdir: /tmp/submodule\n").unwrap();
 
         let files = collect_files(root).unwrap();
         let paths: Vec<_> = files
@@ -234,6 +238,14 @@ mod tests {
         assert_eq!(files.len(), 2, "{paths:?}");
         assert!(paths.iter().any(|path| path.ends_with("keep.rs")));
         assert!(paths.iter().any(|path| path.ends_with("lib.rs")));
+        assert!(
+            !paths.iter().any(|path| {
+                Path::new(path)
+                    .file_name()
+                    .is_some_and(|name| name == ".git")
+            }),
+            "{paths:?}"
+        );
         assert_eq!(files[0].lines, 12);
         assert_eq!(files[1].lines, 3);
 

@@ -248,6 +248,7 @@ fn show_paint() {
     say_title(&title);
     if control_page().nav_err != 0 {
         address_line().focused = true;
+        control_page().nav_err = 0;
     }
     adopt_location();
     let mut address = [0u8; CMD_CAP];
@@ -383,7 +384,7 @@ fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &m
                 let n = commit_target(line.box_.shown(), navigate);
                 if n > 0 {
                     *navigate_len = n;
-                    line.box_.escape();
+                    line.box_.set_text(&navigate[..n]);
                     line.focused = false;
                 }
             }

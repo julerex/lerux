@@ -14,7 +14,7 @@ use sel4_microkit::Channel;
 
 use lerux_cothread::microkit_cothread_wait_on_channel;
 use lerux_ladybird_gfx::{
-    paint_chrome, PopupPaint, TabPaint, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, FRAME_BYTES,
+    paint_chrome, BarPaint, PopupPaint, TabPaint, BITMAP_VADDR, BROWSER_UI_GPU_CHANNEL, FRAME_BYTES,
     FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT,
 };
 use lerux_sddf::{
@@ -28,8 +28,8 @@ const GPU_CH: usize = BROWSER_UI_GPU_CHANNEL as usize;
 const RESOURCE_ID: u32 = 1;
 
 const _: () = assert!(FRAME_BYTES == 0x1_4000);
-const _: () = assert!(SCANOUT_BYTES == 0x2_B700);
-const _: () = assert!(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD == 0x2_C000);
+const _: () = assert!(SCANOUT_BYTES == 0x3_4D00);
+const _: () = assert!(gpu_image::GPU_CLIENT_DATA_SIZE_LADYBIRD == 0x3_5000);
 
 struct QueueCell(UnsafeCell<MaybeUninit<gpu_queue_handle_t>>);
 
@@ -59,10 +59,15 @@ pub fn install() {
     }
 }
 
-pub fn present(address: &[u8], tabs: &TabPaint<'_>, popup: &PopupPaint<'_>) -> Result<(), ()> {
+pub fn present(
+    address: &[u8],
+    tabs: &TabPaint<'_>,
+    popup: &PopupPaint<'_>,
+    bar: &BarPaint<'_>,
+) -> Result<(), ()> {
     let rect = frame_rect();
     request_display()?;
-    paint_client(address, tabs, popup);
+    paint_client(address, tabs, popup, bar);
     if !FRAMED.load(Ordering::Relaxed) {
         create_frame(rect)?;
         FRAMED.store(true, Ordering::Relaxed);
@@ -127,14 +132,19 @@ fn transfer_frame(rect: gpu_rect_t) -> Result<(), ()> {
     submit(flush)
 }
 
-fn paint_client(address: &[u8], tabs: &TabPaint<'_>, popup: &PopupPaint<'_>) {
+fn paint_client(
+    address: &[u8],
+    tabs: &TabPaint<'_>,
+    popup: &PopupPaint<'_>,
+    bar: &BarPaint<'_>,
+) {
     // SAFETY: the page bitmap is `FRAME_BYTES`. The client buffer holds the
     // chrome band and that page. Display info has already returned.
     let page = unsafe { core::slice::from_raw_parts(BITMAP_VADDR as *const u8, FRAME_BYTES) };
     let scanout = unsafe {
         core::slice::from_raw_parts_mut(gpu_image::GPU_CLIENT_DATA_VADDR as *mut u8, SCANOUT_BYTES)
     };
-    let _ = paint_chrome(scanout, page, address, tabs, popup);
+    let _ = paint_chrome(scanout, page, address, tabs, popup, bar);
 }
 
 fn next_id() -> u32 {

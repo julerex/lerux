@@ -442,6 +442,14 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Status note:** Serial byte `0x01` opens the menu. `0x0e` and `0x10` move. Enter activates. Escape closes the sheet, then the menu. There is no new window, private session, extension list, or page zoom.
 
+## Milestone 27 — Bookmarks bar and star
+
+**Ladybird:** the star at the end of the address field, and the 30-pixel bookmarks bar under the toolbar.
+
+**Exit:** A host test saves a page, opens a folder, and reads the child. The chrome test keeps the page at y=75 until the bar is shown, then moves it to y=105.
+
+**Status note:** `0x13` saves the current page and starts a title editor. Enter sends that title. The bar is painted when Settings has the bar on and at least one bookmark exists. `0x05` then `1` through `4` chooses a row. A folder lists its children. A page loads. Nothing is dragged and nothing is written to a disk.
+
 ## Out of scope
 
 Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

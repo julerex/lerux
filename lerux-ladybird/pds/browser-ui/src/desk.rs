@@ -10,7 +10,7 @@ use core::cell::UnsafeCell;
 
 use lerux_desk::{desk_gop_paint, fill_background, Pen};
 use lerux_ladybird_gfx::{
-    paint_chrome, PopupPaint, ShellKey, ShellNote, TabPaint, BITMAP_VADDR, FRAME_BYTES,
+    paint_chrome, BarPaint, PopupPaint, ShellKey, ShellNote, TabPaint, BITMAP_VADDR, FRAME_BYTES,
     SCANOUT_BYTES, SCANOUT_HEIGHT, SHELL_KEY_VADDR,
 };
 
@@ -37,7 +37,7 @@ unsafe impl Sync for ScanCell {}
 static SCANOUT: ScanCell = ScanCell(UnsafeCell::new([0; SCANOUT_BYTES]));
 
 /// Clear the firmware buffer and paint the same chrome band the Quick Emulator scanout uses.
-pub fn present(address: &[u8], tabs: &TabPaint<'_>, popup: &PopupPaint<'_>) {
+pub fn present(address: &[u8], tabs: &TabPaint<'_>, popup: &PopupPaint<'_>, bar: &BarPaint<'_>) {
     let mode_ptr = memory_region_symbol!(mode_record_vaddr: *mut u8).as_ptr();
     // SAFETY: the system description maps one page at the mode record.
     let record = unsafe { core::slice::from_raw_parts(mode_ptr, 40) };
@@ -63,7 +63,7 @@ pub fn present(address: &[u8], tabs: &TabPaint<'_>, popup: &PopupPaint<'_>) {
     // `SCANOUT` is exclusive to this worker.
     let page = unsafe { core::slice::from_raw_parts(BITMAP_VADDR as *const u8, FRAME_BYTES) };
     let scanout = unsafe { &mut *SCANOUT.0.get() };
-    if !paint_chrome(scanout, page, address, tabs, popup) {
+    if !paint_chrome(scanout, page, address, tabs, popup, bar) {
         return;
     }
     blit_scanout(frame, pen, scanout);

@@ -455,6 +455,8 @@ pub struct Session {
     tabs: [Option<Page>; TAB_CAP],
     active: usize,
     memory: super::stores::Memory,
+    /// Folder whose children the bookmarks bar is listing.
+    open_folder: Option<String>,
 }
 
 impl Session {
@@ -469,6 +471,7 @@ impl Session {
             tabs: [Some(Page::new()), None, None, None],
             active: 0,
             memory: super::stores::Memory::new(),
+            open_folder: None,
         }
     }
 
@@ -655,6 +658,36 @@ impl Session {
             return false;
         };
         self.memory.add(&url, &title, folder)
+    }
+
+    /// Replace the title of the bookmark for the page on screen.
+    pub fn rename_bookmark(&mut self, title: &str) -> bool {
+        let url = self.active_ref().url().map(ToString::to_string);
+        let Some(url) = url else {
+            return false;
+        };
+        self.memory.rename(&url, title)
+    }
+
+    /// One bookmarks-bar row: folder flag, URL, and label.
+    #[must_use]
+    pub fn bar_row(&self, index: usize) -> Option<(bool, &str, &str)> {
+        self.memory.bar_row(self.open_folder.as_deref(), index)
+    }
+
+    /// Choose a bar row. A folder opens. A page returns the URL to load.
+    pub fn pick_bar(&mut self, index: usize) -> Option<String> {
+        let row = self
+            .bar_row(index)
+            .map(|(folder, url, name)| (folder, String::from(url), String::from(name)))?;
+        if row.0 {
+            self.open_folder = Some(row.2);
+            return None;
+        }
+        if row.1.is_empty() {
+            return None;
+        }
+        Some(row.1)
     }
 
     fn note_navigation(&mut self, before: Option<&str>) {

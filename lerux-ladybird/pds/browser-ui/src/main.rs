@@ -29,9 +29,10 @@ use lerux_cothread::{
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 use lerux_ladybird_gfx::ShellNote;
 use lerux_ladybird_gfx::{
-    commit_target, Bitmap, ControlPage, LadybirdMenu, MenuAction, Omnibox, PixelLine, PopupPaint,
-    TabPaint, BITMAP_VADDR, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER, CONTROL_STATE_PAINTED,
-    CONTROL_VADDR, FRAME_BYTES, POPUP_ROWS, SUGGEST_CAP, SUGGEST_SLOTS, TITLE_CAP,
+    commit_target, BarPaint, Bitmap, ControlPage, LadybirdMenu, MenuAction, Omnibox, PixelLine,
+    PopupPaint, TabPaint, BITMAP_VADDR, CMD_BOOKMARK, CMD_CAP, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
+    CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, POPUP_ROWS, SUGGEST_CAP, SUGGEST_SLOTS,
+    TITLE_CAP,
 };
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
 use lerux_ladybird_gfx::{
@@ -280,9 +281,10 @@ fn on_key(byte: u8) {
     let mut navigate_len = 0;
     let mut key = None;
     let was_focused = address_line().focused;
-    edit_address(byte, &mut navigate, &mut navigate_len, &mut key);
+    let mut cmd = CMD_NAVIGATE;
+    edit_address(byte, &mut navigate, &mut navigate_len, &mut key, &mut cmd);
     if navigate_len > 0 {
-        submit(CMD_NAVIGATE, &navigate[..navigate_len]);
+        submit(cmd, &navigate[..navigate_len]);
     }
     if let Some(byte) = key {
         submit(CMD_KEY, &[byte]);
@@ -363,10 +365,12 @@ fn tab_view<'a>(
 fn show_tabs(address: &[u8]) {
     let (count, active, back, forward, titles, lens) = tab_paint();
     let view = popup_view();
+    let bar = bar_view();
     desk::present(
         address,
         &tab_view(count, active, back, forward, &titles, &lens),
         &view,
+        &bar,
     );
 }
 
@@ -374,15 +378,23 @@ fn show_tabs(address: &[u8]) {
 fn show_tabs(address: &[u8]) -> Result<(), ()> {
     let (count, active, back, forward, titles, lens) = tab_paint();
     let view = popup_view();
+    let bar = bar_view();
     gpu::present(
         address,
         &tab_view(count, active, back, forward, &titles, &lens),
         &view,
+        &bar,
     )
 }
 
-fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &mut Option<u8>) {
-    if take_menu(byte, key) {
+fn edit_address(
+    byte: u8,
+    navigate: &mut [u8],
+    navigate_len: &mut usize,
+    key: &mut Option<u8>,
+    cmd: &mut u32,
+) {
+    if chrome_byte(byte, navigate, navigate_len, key, cmd) {
         return;
     }
     if matches!(byte, 0x02 | 0x12 | 0x14 | 0x17 | 0x19 | 0x1c) {
@@ -423,16 +435,6 @@ fn edit_address(byte: u8, navigate: &mut [u8], navigate_len: &mut usize, key: &m
         return;
     }
     *key = Some(byte);
-}
-
-fn take_menu(byte: u8, key: &mut Option<u8>) -> bool {
-    if byte != 0x01 && !ladybird_menu().is_open() {
-        return false;
-    }
-    if ladybird_menu().key(byte) == MenuAction::NewTab {
-        *key = Some(0x14);
-    }
-    true
 }
 
 fn copy_shown(out: &mut [u8]) -> usize {
@@ -625,6 +627,139 @@ fn adopt_location() {
         return;
     }
     line.box_.set_text(&stored.0[..stored.1]);
+}
+
+struct StarEdit {
+    on: bool,
+    bytes: [u8; 64],
+    len: usize,
+}
+
+struct StarCell(UnsafeCell<StarEdit>);
+
+// SAFETY: the worker is the only user.
+unsafe impl Sync for StarCell {}
+
+static STAR: StarCell = StarCell(UnsafeCell::new(StarEdit {
+    on: false,
+    bytes: [0; 64],
+    len: 0,
+}));
+
+fn star() -> &'static mut StarEdit {
+    // SAFETY: the worker is the only user.
+    unsafe { &mut *STAR.0.get() }
+}
+
+fn chrome_byte(
+    byte: u8,
+    navigate: &mut [u8],
+    navigate_len: &mut usize,
+    key: &mut Option<u8>,
+    cmd: &mut u32,
+) -> bool {
+    if byte == 0x13 {
+        star_begin();
+        *key = Some(0x13);
+        return true;
+    }
+    if byte == 0x05 {
+        *key = Some(0x05);
+        return true;
+    }
+    if star_edit(byte, navigate, navigate_len) {
+        if *navigate_len > 0 {
+            *cmd = CMD_BOOKMARK;
+        }
+        return true;
+    }
+    if byte == 0x01 || ladybird_menu().is_open() {
+        if ladybird_menu().key(byte) == MenuAction::NewTab {
+            *key = Some(0x14);
+        }
+        return true;
+    }
+    false
+}
+
+fn star_begin() {
+    let edit = star();
+    edit.on = true;
+    edit.len = 0;
+}
+
+fn star_edit(byte: u8, navigate: &mut [u8], navigate_len: &mut usize) -> bool {
+    let edit = star();
+    if !edit.on {
+        return false;
+    }
+    match byte {
+        b'\r' | b'\n' => {
+            let n = edit.len.min(navigate.len());
+            navigate[..n].copy_from_slice(&edit.bytes[..n]);
+            *navigate_len = n;
+            edit.on = false;
+        }
+        0x7f | 0x08 if edit.len > 0 => edit.len -= 1,
+        byte if (0x20..0x7f).contains(&byte) && edit.len < edit.bytes.len() => {
+            edit.bytes[edit.len] = byte;
+            edit.len += 1;
+        }
+        _ => {}
+    }
+    true
+}
+
+struct BarSlot {
+    bytes: [[u8; 16]; 4],
+    lens: [usize; 4],
+    count: u32,
+    folders: u8,
+}
+
+struct BarCell(UnsafeCell<BarSlot>);
+
+// SAFETY: the worker is the only user.
+unsafe impl Sync for BarCell {}
+
+static BAR: BarCell = BarCell(UnsafeCell::new(BarSlot {
+    bytes: [[0; 16]; 4],
+    lens: [0; 4],
+    count: 0,
+    folders: 0,
+}));
+
+fn bar_view() -> BarPaint<'static> {
+    {
+        let page = control_page();
+        let slot = bar_slot();
+        let n = usize::try_from(page.bar_n).unwrap_or(0).min(4);
+        slot.lens = [0; 4];
+        for index in 0..n {
+            let label = page.bar_label(index);
+            let take = label.len().min(16);
+            slot.bytes[index][..take].copy_from_slice(&label[..take]);
+            slot.lens[index] = take;
+        }
+        slot.count = u32::try_from(n).unwrap_or(0);
+        slot.folders = u8::try_from(page.bar_folder).unwrap_or(0);
+    }
+    let slot = bar_slot();
+    BarPaint {
+        labels: [
+            &slot.bytes[0][..slot.lens[0]],
+            &slot.bytes[1][..slot.lens[1]],
+            &slot.bytes[2][..slot.lens[2]],
+            &slot.bytes[3][..slot.lens[3]],
+        ],
+        count: slot.count,
+        folder_bits: slot.folders,
+    }
+}
+
+fn bar_slot() -> &'static mut BarSlot {
+    // SAFETY: the worker is the only user.
+    unsafe { &mut *BAR.0.get() }
 }
 
 fn menu_bits() -> u32 {

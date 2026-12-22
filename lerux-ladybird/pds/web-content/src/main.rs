@@ -18,7 +18,7 @@ use alloc::{
 };
 use core::{
     cell::UnsafeCell,
-    sync::atomic::{fence, Ordering},
+    sync::atomic::{fence, AtomicBool, Ordering},
 };
 
 use sel4_microkit::{protection_domain, Channel, ChannelSet, Handler, Infallible};
@@ -28,7 +28,7 @@ use lerux_cothread::{
     microkit_cothread_wait_on_channel, microkit_cothread_yield, NULL_HANDLE, STACK_SLOTS,
 };
 use lerux_ladybird_gfx::{
-    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
+    Bitmap, ControlPage, WorkerPage, BITMAP_VADDR, CMD_BOOKMARK, CMD_KEY, CMD_NAVIGATE, CMD_POINTER,
     CONTROL_STATE_PAINTED, CONTROL_VADDR, FRAME_BYTES, SUGGEST_CAP, SUGGEST_SLOTS,
     WEB_CONTENT_KEY_CHANNEL, WEB_CONTENT_PAINT_CHANNEL, WEB_CONTENT_WORKER_CHANNEL,
     WORKER_STATE_OK, WORKER_VADDR,
@@ -134,6 +134,14 @@ fn on_command(session: &mut Session, queue: &mut TaskQueue) {
         on_navigate(session, queue, &bytes);
         return;
     }
+    if cmd == CMD_BOOKMARK {
+        let Ok(text) = core::str::from_utf8(&bytes) else {
+            return;
+        };
+        session.rename_bookmark(text);
+        paint_current(session, false);
+        return;
+    }
     if cmd == CMD_POINTER {
         on_pointer(session, queue, &bytes);
         return;
@@ -206,6 +214,9 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
     if history_key(session, queue, byte) {
         return;
     }
+    if bar_key(session, queue, byte) {
+        return;
+    }
     if byte == b'\t' {
         session.focus_tab();
         return;
@@ -214,6 +225,41 @@ fn on_key_byte(session: &mut Session, queue: &mut TaskQueue, bytes: &[u8]) {
         queue.enqueue(session.document());
         drain(session, queue);
     }
+}
+
+static BAR_ARM: AtomicBool = AtomicBool::new(false);
+
+fn bar_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
+    // `0x13` is the address-field star. `0x05` arms a bar row, and the next
+    // byte `1` through `4` chooses it.
+    if byte == 0x13 {
+        session.bookmark_current(None);
+        paint_current(session, false);
+        return true;
+    }
+    if byte == 0x05 {
+        BAR_ARM.store(true, Ordering::Relaxed);
+        return true;
+    }
+    if !BAR_ARM.swap(false, Ordering::Relaxed) {
+        return false;
+    }
+    let Some(index) = byte.checked_sub(b'1') else {
+        return true;
+    };
+    let index = usize::from(index);
+    if index >= 4 {
+        return true;
+    }
+    if let Some(url) = session.pick_bar(index) {
+        if prepare(session, &url) {
+            queue.enqueue_paint();
+            drain(session, queue);
+        }
+    } else {
+        paint_current(session, false);
+    }
+    true
 }
 
 fn history_key(session: &mut Session, queue: &mut TaskQueue, byte: u8) -> bool {
@@ -392,6 +438,7 @@ fn publish(session: &Session, failed: bool) {
     page.set_location(location.as_bytes());
     page.set_tabs(tabs, active);
     page.set_nav(session.can_back(), session.can_forward());
+    write_bar(page, session);
     for index in 0..4 {
         page.set_tab_label(index, &labels[index][..lens[index]]);
     }
@@ -435,6 +482,30 @@ fn fill_suggestions(
         keep(url);
     }
     n
+}
+
+fn write_bar(page: &mut ControlPage, session: &Session) {
+    let mut labels = [[0u8; 16]; 4];
+    let mut lens = [0usize; 4];
+    let mut folders = 0u8;
+    let mut count = 0usize;
+    for index in 0..4 {
+        let Some((folder, _url, name)) = session.bar_row(index) else {
+            break;
+        };
+        let take = name.len().min(16);
+        labels[index][..take].copy_from_slice(&name.as_bytes()[..take]);
+        lens[index] = take;
+        if folder {
+            folders |= 1 << index;
+        }
+        count = index + 1;
+    }
+    let mut rows: [&[u8]; 4] = [b""; 4];
+    for index in 0..count {
+        rows[index] = &labels[index][..lens[index]];
+    }
+    page.set_bar(&rows[..count], folders);
 }
 
 fn shared_bitmap() -> &'static mut [u8] {

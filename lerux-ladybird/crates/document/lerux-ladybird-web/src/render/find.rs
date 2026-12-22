@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use lerux_ladybird_html::Document;
 
-use crate::{Display, StyleSheet, StyledDocument, StyledNode};
+use crate::{Display, StyleSheet, StyledDocument, StyledElement, StyledNode};
 
 /// Byte search of `text`. `case` keeps ASCII case.
 pub struct FindBar {
@@ -138,7 +138,7 @@ pub fn visible_text_with(document: &Document, hide_iframe: bool) -> Vec<u8> {
     with_styled(document, |children| {
         let mut out = Vec::new();
         let mut covered = false;
-        walk(children, &mut out, hide_iframe, &mut covered, false);
+        walk(children, &mut out, hide_iframe, &mut covered, false, false);
         out
     })
     .unwrap_or_default()
@@ -179,9 +179,17 @@ fn has_iframe(children: &[StyledNode<'_>]) -> bool {
         StyledNode::Text(_) => false,
         StyledNode::Element(element) => {
             element.style().display() != Display::None
-                && (element.element().name() == "iframe" || has_iframe(element.children()))
+                && ((element.element().name() == "iframe" && iframe_box(element))
+                    || has_iframe(element.children()))
         }
     })
+}
+
+fn iframe_box(element: &StyledElement<'_>) -> bool {
+    matches!(
+        element.style().display(),
+        Display::Block | Display::Flex | Display::Grid
+    )
 }
 
 fn walk(
@@ -190,6 +198,7 @@ fn walk(
     hide_iframe: bool,
     covered: &mut bool,
     skip_text: bool,
+    flex_item: bool,
 ) {
     for child in children {
         match child {
@@ -202,12 +211,27 @@ fn walk(
                 if element.style().display() == Display::None {
                     continue;
                 }
-                if hide_iframe && !*covered && element.element().name() == "iframe" {
+                if hide_iframe
+                    && !*covered
+                    && element.element().name() == "iframe"
+                    && iframe_box(element)
+                {
                     *covered = true;
                     continue;
                 }
-                let skip = matches!(element.style().display(), Display::Flex | Display::Grid);
-                walk(element.children(), out, hide_iframe, covered, skip);
+                // A flex item is laid out by `layout_shrink`, which paints its
+                // direct text. A flex or grid container laid out as a block skips it.
+                let skip = !flex_item
+                    && matches!(element.style().display(), Display::Flex | Display::Grid);
+                let child_item = element.style().display() == Display::Flex;
+                walk(
+                    element.children(),
+                    out,
+                    hide_iframe,
+                    covered,
+                    skip,
+                    child_item,
+                );
             }
         }
     }

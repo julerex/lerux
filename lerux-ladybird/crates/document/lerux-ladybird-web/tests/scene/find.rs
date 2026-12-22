@@ -91,3 +91,24 @@ fn flex_and_grid_skip_direct_text() {
     assert!(contains(&text, b"shown"));
     assert!(contains(&text, b"cell"));
 }
+
+#[test]
+fn a_flex_item_keeps_its_direct_text() {
+    let document = Document::parse(
+        "<html><head><style>.row { display: flex } .inner { display: flex }</style></head><body><div class=row><div class=inner>nested</div></div></body></html>",
+    );
+    let text = visible_text(&document);
+    assert!(contains(&text, b"nested"));
+}
+
+#[test]
+fn an_inline_iframe_keeps_fallback_and_skips_the_child() {
+    let parent = Document::parse(
+        "<html><head><style>iframe { display: inline }</style></head><body><iframe>fallback</iframe><p>parent</p></body></html>",
+    );
+    let child = Document::parse("<body><p>childtext</p></body>");
+    let text = painted_text(&parent, Some(&child));
+    assert!(contains(&text, b"fallback"));
+    assert!(!contains(&text, b"childtext"));
+    assert!(contains(&text, b"parent"));
+}

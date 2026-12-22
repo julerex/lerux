@@ -410,6 +410,14 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Status note:** `Ctrl+T` is serial byte `0x14` and opens an empty tab. `Ctrl+W` is `0x17` and closes the active tab, leaving the last one. `Ctrl+Tab` is serial byte `0x1c`, and `]` remains the smoke's next-tab key. `target="_blank"` uses a free slot. A full strip leaves the current tab in place.
 
+## Milestone 23 — Toolbar
+
+**Ladybird:** the Quiet toolbar. Back, forward, and reload are 28-pixel buttons. Each tab has its own history.
+
+**Exit:** A host test navigates twice, goes back, goes forward, and reloads the current URL. The buttons do nothing at the ends of the list.
+
+**Status note:** `Ctrl+B` is serial byte `0x02`. Forward is `0x19`. Reload is `Ctrl+R`, byte `0x12`. A load finishes before the next paint, so the third button is the reload mark when the band is drawn. History keeps eight URLs per tab and is forgotten at the next boot.
+
 ## Out of scope
 
 Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

@@ -16,6 +16,8 @@ fn the_page_starts_under_the_quiet_band() {
         count: 1,
         active: 0,
         titles: [b"lerux", b"", b"", b""],
+        can_back: false,
+        can_forward: false,
     };
     assert!(paint_chrome(&mut scanout, &page, b"", &tabs));
     let view = Bitmap::new(&mut scanout, FRAME_WIDTH, SCANOUT_HEIGHT).expect("scanout");

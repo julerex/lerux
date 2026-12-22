@@ -397,6 +397,43 @@ fn post_form_with_an_empty_action_uses_the_current_url() {
 }
 
 #[test]
+fn back_and_forward_walk_one_tab_history() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert!(session.navigate(url("https://host:8443/b.html"), |_| {
+        Some("<title>b</title>".into())
+    }));
+    assert!(session.can_back());
+    assert!(!session.can_forward());
+    assert!(session.go_back(
+        |next| {
+            assert_eq!(next.path(), "/a.html");
+            Some("<title>a</title>".into())
+        },
+        |_| None,
+    ));
+    assert_eq!(session.document().title_text(), "a");
+    assert!(session.can_forward());
+    assert!(session.go_forward(
+        |next| {
+            assert_eq!(next.path(), "/b.html");
+            Some("<title>b</title>".into())
+        },
+        |_| None,
+    ));
+    assert!(session.reload(
+        |next| {
+            assert_eq!(next.path(), "/b.html");
+            Some("<title>b</title>".into())
+        },
+        |_| None,
+    ));
+    assert!(!session.go_forward(|next| panic!("{}", next.path()), |_| None));
+}
+
+#[test]
 fn a_blank_target_opens_the_second_tab_and_select_returns() {
     let mut session = Session::new();
     let loaded = session.navigate(url("https://host:8443/tabs.html"), |_| {

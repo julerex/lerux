@@ -1,6 +1,6 @@
 //! One top-level navigable.
 //!
-//! Navigating replaces the document. There is no back stack. A reference that
+//! Navigating replaces the document. Each page keeps a short back stack. A reference that
 //! keeps the scheme, host, port, path, and query updates the fragment and the
 //! scroll offset, and does not ask for a new body. One `iframe` is a child
 //! navigable. Its document is fetched after the parent and painted inside the
@@ -9,7 +9,10 @@
 
 use core::ops::Deref;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
 
 use lerux_ladybird_gfx::{Bitmap, Rect, FRAME_BYTES};
 use lerux_ladybird_html::{Children, Document, Element, Node, Parent};
@@ -58,6 +61,10 @@ pub struct Page {
     pressed: Option<usize>,
     /// A classic script failed while this document was parsed.
     script_error: bool,
+    /// URLs this tab has shown, oldest first. At most eight.
+    history: Vec<String>,
+    /// Index into [`Self::history`] of the URL on screen.
+    history_at: usize,
 }
 
 impl Page {
@@ -77,6 +84,8 @@ impl Page {
             focus: None,
             pressed: None,
             script_error: false,
+            history: Vec::new(),
+            history_at: 0,
         }
     }
 
@@ -145,6 +154,36 @@ impl Page {
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
         self.navigate_request(url, None, load, image, scripts)
+    }
+
+    fn remember(&mut self) {
+        let Some(text) = self.url.as_ref().map(ToString::to_string) else {
+            return;
+        };
+        if self
+            .history
+            .get(self.history_at)
+            .is_some_and(|item| item == &text)
+        {
+            return;
+        }
+        let end = self.history_at.saturating_add(1);
+        self.history.truncate(end);
+        if self.history.len() >= 8 {
+            self.history.remove(0);
+        }
+        self.history.push(text);
+        self.history_at = self.history.len() - 1;
+    }
+
+    fn step_history(&mut self, delta: isize) -> Option<String> {
+        let next = isize::try_from(self.history_at).ok()? + delta;
+        let next = usize::try_from(next).ok()?;
+        if next >= self.history.len() {
+            return None;
+        }
+        self.history_at = next;
+        self.history.get(next).cloned()
     }
 
     /// [`Self::navigate_with`] for a POST whose entity is `body`.
@@ -481,7 +520,75 @@ impl Session {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
+        let ok = self.active_page().navigate_with(url, load, image);
+        if ok {
+            self.active_page().remember();
+        }
+        ok
+    }
+
+    /// Step back one history entry and load it. False at the start of the list.
+    pub fn go_back(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        self.revisit(-1, load, image)
+    }
+
+    /// Step forward one history entry and load it. False at the end of the list.
+    pub fn go_forward(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        self.revisit(1, load, image)
+    }
+
+    /// Load the current URL again.
+    pub fn reload(
+        &mut self,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        let Some(text) = self.active_ref().url().map(ToString::to_string) else {
+            return false;
+        };
+        let Ok(url) = Url::parse(&text, None) else {
+            return false;
+        };
         self.active_page().navigate_with(url, load, image)
+    }
+
+    #[must_use]
+    pub fn can_back(&self) -> bool {
+        self.active_ref().history_at > 0
+    }
+
+    #[must_use]
+    pub fn can_forward(&self) -> bool {
+        let page = self.active_ref();
+        page.history_at + 1 < page.history.len()
+    }
+
+    fn revisit(
+        &mut self,
+        delta: isize,
+        load: impl FnMut(Fetch<'_>) -> Option<String>,
+        image: impl FnMut(&Url) -> Option<Raster>,
+    ) -> bool {
+        let Some(text) = self.active_page().step_history(delta) else {
+            return false;
+        };
+        let Ok(url) = Url::parse(&text, None) else {
+            let _ = self.active_page().step_history(-delta);
+            return false;
+        };
+        let ok = self.active_page().navigate_with(url, load, image);
+        if !ok {
+            let _ = self.active_page().step_history(-delta);
+        }
+        ok
     }
 
     /// [`Self::navigate_with`], running each classic script at its end tag.
@@ -496,8 +603,13 @@ impl Session {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
-        self.active_page()
-            .navigate_with_scripts(url, load, image, scripts)
+        let ok = self
+            .active_page()
+            .navigate_with_scripts(url, load, image, scripts);
+        if ok {
+            self.active_page().remember();
+        }
+        ok
     }
 
     /// Whether the document just parsed had a failing classic script.

@@ -154,7 +154,24 @@ impl ControlPage {
 
     /// Record how many top-level tabs exist and which one is painted.
     pub fn set_tabs(&mut self, count: u32, active: u32) {
-        self.tabs = count.min(4) | (active.min(3) << 8);
+        let nav = self.tabs & 0xffff_0000;
+        self.tabs = nav | count.min(4) | (active.min(3) << 8);
+    }
+
+    /// Record whether back and forward can move.
+    pub fn set_nav(&mut self, back: bool, forward: bool) {
+        let tabs = self.tabs & 0x0000_ffff;
+        self.tabs = tabs | (u32::from(back) << 16) | (u32::from(forward) << 17);
+    }
+
+    #[must_use]
+    pub const fn can_back(self) -> bool {
+        self.tabs & (1 << 16) != 0
+    }
+
+    #[must_use]
+    pub const fn can_forward(self) -> bool {
+        self.tabs & (1 << 17) != 0
     }
 
     /// Store one tab title. An index past the strip is ignored.

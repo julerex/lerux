@@ -397,6 +397,22 @@ fn post_form_with_an_empty_action_uses_the_current_url() {
 }
 
 #[test]
+fn a_finished_navigation_is_a_visit_and_a_bookmark_is_once() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/a.html"), |_| {
+        Some("<title>a</title>".into())
+    }));
+    assert_eq!(session.visit(0), Some(("https://host:8443/a.html", "a")));
+    assert!(session.bookmark_current(Some("later")));
+    assert!(!session.bookmark_current(None));
+    assert_eq!(
+        session.bookmark(0),
+        Some(("https://host:8443/a.html", "a", Some("later")))
+    );
+    assert!(!session.bookmark_current(None));
+}
+
+#[test]
 fn back_and_forward_walk_one_tab_history() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {

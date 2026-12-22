@@ -454,6 +454,7 @@ pub const TAB_CAP: usize = 4;
 pub struct Session {
     tabs: [Option<Page>; TAB_CAP],
     active: usize,
+    memory: super::stores::Memory,
 }
 
 impl Session {
@@ -467,6 +468,7 @@ impl Session {
         Self {
             tabs: [Some(Page::new()), None, None, None],
             active: 0,
+            memory: super::stores::Memory::new(),
         }
     }
 
@@ -551,6 +553,7 @@ impl Session {
         let ok = self.active_page().navigate_with(url, load, image);
         if ok {
             self.active_page().remember();
+            self.note_current();
         }
         ok
     }
@@ -601,6 +604,7 @@ impl Session {
             });
         if ok {
             self.active_page().replaced = false;
+            self.note_current();
         }
         ok
     }
@@ -614,6 +618,50 @@ impl Session {
     pub fn can_forward(&self) -> bool {
         let page = self.active_ref();
         page.history_at + 1 < page.history.len()
+    }
+
+    /// URL and title of one finished navigation, oldest first.
+    #[must_use]
+    pub fn visit(&self, index: usize) -> Option<(&str, &str)> {
+        self.memory
+            .visits()
+            .get(index)
+            .map(|visit| (visit.url.as_str(), visit.title.as_str()))
+    }
+
+    #[must_use]
+    pub fn visit_count(&self) -> usize {
+        self.memory.visits().len()
+    }
+
+    /// URL, title, and folder of one bookmark.
+    #[must_use]
+    pub fn bookmark(&self, index: usize) -> Option<(&str, &str, Option<&str>)> {
+        self.memory.bookmarks().get(index).map(|mark| {
+            (
+                mark.url.as_str(),
+                mark.title.as_str(),
+                mark.folder.as_deref(),
+            )
+        })
+    }
+
+    /// Save the page on screen. A second save of the same URL returns false.
+    pub fn bookmark_current(&mut self, folder: Option<&str>) -> bool {
+        let url = self.active_ref().url().map(ToString::to_string);
+        let title = self.document().title_text().to_string();
+        let Some(url) = url else {
+            return false;
+        };
+        self.memory.add(&url, &title, folder)
+    }
+
+    fn note_current(&mut self) {
+        let url = self.active_ref().url().map(ToString::to_string);
+        let title = self.document().title_text().to_string();
+        if let Some(url) = url {
+            self.memory.note(&url, &title);
+        }
     }
 
     fn revisit<F>(
@@ -648,6 +696,7 @@ impl Session {
         );
         if ok {
             self.active_page().replaced = false;
+            self.note_current();
         } else {
             let _ = self.active_page().step_history(-delta);
         }
@@ -671,6 +720,7 @@ impl Session {
             .navigate_with_scripts(url, load, image, scripts);
         if ok {
             self.active_page().remember();
+            self.note_current();
         }
         ok
     }
@@ -713,6 +763,7 @@ impl Session {
         let ok = self.active_page().activate(load, image);
         if ok {
             self.active_page().remember();
+            self.note_current();
         }
         ok
     }
@@ -798,6 +849,7 @@ impl Session {
         page.remember();
         self.tabs[slot] = Some(page);
         self.active = slot;
+        self.note_current();
         true
     }
 

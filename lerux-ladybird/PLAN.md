@@ -418,6 +418,14 @@ Out of scope: the Ethernet driver, programming the Intel display engine, and a m
 
 **Status note:** `Ctrl+B` is serial byte `0x02`. Forward is `0x19`. Reload is `Ctrl+R`, byte `0x12`. A load finishes before the next paint, so the third button is the reload mark when the band is drawn. History keeps eight URLs per tab and is forgotten at the next boot.
 
+## Milestone 24 — History and bookmarks
+
+**Ladybird:** the history and bookmark lists. A visit is the URL and title of a finished navigation. A bookmark is a URL, a title, and an optional folder.
+
+**Exit:** A host test records one visit and refuses a second bookmark of the same URL.
+
+**Status note:** Both lists live in the web content session for this boot. Nothing is written to a disk. Each list holds 32 entries.
+
 ## Out of scope
 
 Audio, video, WebDriver, a GPU compositor, extra tabs, incremental style, `document.write`, POST, public Domain Name System, and the desk Ethernet driver. Each of those becomes work only by adding a milestone to this file. The chrome milestones after 20 are the exception: they add the window chrome the Quiet document names.

@@ -6,8 +6,10 @@
 //! navigable. Its document is fetched after the parent and painted inside the
 //! parent's content box. A `src` that does not parse, or a child fetch that
 //! returns no body, leaves that child unloaded. A nested frame is left unloaded.
-//! Find in the visible text lives beside this page.
+//! Find in the visible text lives beside this page. Downloads kept in memory
+//! live beside this page.
 
+pub(crate) mod downloads;
 pub(crate) mod find;
 
 use core::ops::Deref;
@@ -529,7 +531,7 @@ pub struct Session {
     memory: super::stores::Memory,
     /// Folder whose children the bookmarks bar is listing.
     open_folder: Option<String>,
-    downloads: super::downloads::Downloads,
+    downloads: downloads::Downloads,
 }
 
 impl Session {
@@ -545,7 +547,7 @@ impl Session {
             active: 0,
             memory: super::stores::Memory::new(),
             open_folder: None,
-            downloads: super::downloads::Downloads::new(),
+            downloads: downloads::Downloads::new(),
         }
     }
 
@@ -633,7 +635,7 @@ impl Session {
         load: impl FnMut(Fetch<'_>) -> Option<String>,
         image: impl FnMut(&Url) -> Option<Raster>,
     ) -> bool {
-        if super::downloads::is_download(url.path()) {
+        if downloads::is_download(url.path()) {
             return self.take_download(&url, load);
         }
         let before = self.active_ref().url().map(ToString::to_string);
@@ -708,7 +710,7 @@ impl Session {
                 return None;
             }
             let url = Url::parse(&href, Some(base)).ok()?;
-            return super::downloads::is_download(url.path()).then_some((url, None));
+            return downloads::is_download(url.path()).then_some((url, None));
         }
         let element = element_by_index(page.document.children(), index)?;
         if !is_submittable(&element) {
@@ -719,10 +721,10 @@ impl Session {
         let action = form.action().unwrap_or("");
         if form_is_post(&form) {
             let url = Url::parse(action, Some(base)).ok()?;
-            return super::downloads::is_download(url.path()).then_some((url, Some(fields)));
+            return downloads::is_download(url.path()).then_some((url, Some(fields)));
         }
         let url = form_target(base, action, &fields)?;
-        super::downloads::is_download(url.path()).then_some((url, None))
+        downloads::is_download(url.path()).then_some((url, None))
     }
 
     #[must_use]
@@ -980,7 +982,7 @@ impl Session {
     where
         F: FnMut(&mut Document, &str, &mut dyn FnMut(&str)) -> bool,
     {
-        if super::downloads::is_download(url.path()) {
+        if downloads::is_download(url.path()) {
             return self.take_download(&url, load);
         }
         let before = self.active_ref().url().map(ToString::to_string);
@@ -1118,7 +1120,7 @@ impl Session {
         let Ok(next) = Url::parse(href, Some(&base)) else {
             return false;
         };
-        if super::downloads::is_download(next.path()) {
+        if downloads::is_download(next.path()) {
             return self.take_download(&next, load);
         }
         let mut page = Page::new();

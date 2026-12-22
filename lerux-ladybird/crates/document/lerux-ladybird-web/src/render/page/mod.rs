@@ -446,6 +446,26 @@ impl Page {
         };
         text.element_index() == Some(index)
     }
+
+    /// An image or block child paints a box the text-line hit does not cover.
+    fn link_paints_box(&self, index: usize) -> bool {
+        let Some(element) = element_by_index(self.document.children(), index) else {
+            return false;
+        };
+        paints_box(element.children())
+    }
+}
+
+fn paints_box(children: Children<'_>) -> bool {
+    for node in children {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        if element.name() == "img" || paints_box(element.children()) {
+            return true;
+        }
+    }
+    false
 }
 
 /// How many top-level tabs one session can hold.
@@ -631,7 +651,7 @@ impl Session {
         let index = page.focus?;
         let base = page.url()?;
         if let Some(href) = page.link_href(index) {
-            if !page.hit_is_link(index) {
+            if !page.hit_is_link(index) && !page.link_paints_box(index) {
                 return None;
             }
             let url = Url::parse(&href, Some(base)).ok()?;

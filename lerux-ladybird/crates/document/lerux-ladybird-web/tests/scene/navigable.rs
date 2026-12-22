@@ -536,6 +536,18 @@ fn a_failed_post_download_retries_with_the_same_body() {
 }
 
 #[test]
+fn an_image_download_link_records_the_file() {
+    let mut session = Session::new();
+    assert!(session.navigate(url("https://host:8443/pic.html"), |_| {
+        Some("<title>pic</title><a href=\"/file.bin\"><img src=\"/grid.png\"></a>".into())
+    }));
+    assert!(session.focus_tab());
+    assert!(session.activate(|_| Some("abcd".into()), |_| None));
+    assert_eq!(session.download(0), Some(("file.bin", 4, false)));
+    assert_eq!(session.document().title_text(), "pic");
+}
+
+#[test]
 fn back_and_forward_walk_one_tab_history() {
     let mut session = Session::new();
     assert!(session.navigate(url("https://host:8443/a.html"), |_| {

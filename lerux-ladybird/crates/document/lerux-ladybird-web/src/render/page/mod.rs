@@ -6,6 +6,9 @@
 //! navigable. Its document is fetched after the parent and painted inside the
 //! parent's content box. A `src` that does not parse, or a child fetch that
 //! returns no body, leaves that child unloaded. A nested frame is left unloaded.
+//! Find in the visible text lives beside this page.
+
+pub(crate) mod find;
 
 use core::ops::Deref;
 

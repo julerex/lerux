@@ -512,8 +512,10 @@ impl ControlPage {
     }
 
     /// Store the find bar. `open` is bit 0, then the match index and the count.
+    ///
+    /// Each count occupies eight bits. A value past 255 stays 255.
     pub fn set_find(&mut self, open: bool, at: u32, total: u32) {
-        self.find = u32::from(open) | ((at & 0xff) << 8) | ((total & 0xff) << 16);
+        self.find = u32::from(open) | (at.min(255) << 8) | (total.min(255) << 16);
     }
 }
 

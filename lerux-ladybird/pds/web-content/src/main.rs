@@ -44,8 +44,8 @@ use lerux_ladybird_image::{
 };
 use lerux_ladybird_url::Url;
 use lerux_ladybird_web::{
-    run_dom_stream, run_dom_worker, visible_text, visible_text_with, Fetch, FindBar, MessageSlot,
-    Raster, Session, Task, TaskQueue,
+    painted_text, run_dom_stream, run_dom_worker, Fetch, FindBar, MessageSlot, Raster, Session,
+    Task, TaskQueue,
 };
 
 #[cfg(not(feature = "board-pc_z97_d3h_i217"))]
@@ -159,11 +159,7 @@ fn on_command(session: &mut Session, queue: &mut TaskQueue, find: &mut FindBar) 
 }
 
 fn apply_find(session: &Session, find: &mut FindBar, byte: u8) {
-    let hide_iframe = session.child_document().is_some();
-    let mut text = visible_text_with(session.document(), hide_iframe);
-    if let Some(child) = session.child_document() {
-        text.extend_from_slice(&visible_text(child));
-    }
+    let text = painted_text(session.document(), session.child_document());
     if byte == 0x06 {
         find.toggle_open();
     } else if find.is_open() {

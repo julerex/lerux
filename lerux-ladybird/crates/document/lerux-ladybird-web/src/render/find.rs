@@ -125,41 +125,89 @@ impl FindBar {
 
 /// Text the page paints. `display: none` boxes, including `head`, are left out.
 ///
-/// When `hide_iframe` is set, fallback text inside an `iframe` is left out
-/// because a loaded child document covers that box.
+/// When `hide_iframe` is set, fallback text inside the first `iframe` that
+/// generates a box is left out because a loaded child document covers that box.
 #[must_use]
 pub fn visible_text(document: &Document) -> Vec<u8> {
     visible_text_with(document, false)
 }
 
-/// [`visible_text`], optionally hiding iframe fallback text.
+/// [`visible_text`], optionally hiding the first painted iframe's fallback text.
 #[must_use]
 pub fn visible_text_with(document: &Document, hide_iframe: bool) -> Vec<u8> {
+    with_styled(document, |children| {
+        let mut out = Vec::new();
+        let mut covered = false;
+        walk(children, &mut out, hide_iframe, &mut covered, false);
+        out
+    })
+    .unwrap_or_default()
+}
+
+/// Text the page paints, including a loaded iframe child when that iframe has a box.
+///
+/// A child whose iframe generates no box is left out. Fallback text stays on
+/// every iframe the child does not cover.
+#[must_use]
+pub fn painted_text(document: &Document, child: Option<&Document>) -> Vec<u8> {
+    let hide = child.is_some() && iframe_shown(document);
+    let mut out = visible_text_with(document, hide);
+    if hide && let Some(child) = child {
+        out.extend_from_slice(&visible_text(child));
+    }
+    out
+}
+
+fn with_styled<R>(document: &Document, visit: impl FnOnce(&[StyledNode<'_>]) -> R) -> Option<R> {
     let sheet = match StyleSheet::parse(&document.embedded_style()) {
         Ok(sheet) => sheet,
         Err(_) => match StyleSheet::parse("") {
             Ok(sheet) => sheet,
-            Err(_) => return Vec::new(),
+            Err(_) => return None,
         },
     };
     let styled = StyledDocument::new(document, &sheet);
-    let mut out = Vec::new();
-    walk(styled.children(), &mut out, hide_iframe);
-    out
+    Some(visit(styled.children()))
 }
 
-fn walk(children: &[StyledNode<'_>], out: &mut Vec<u8>, hide_iframe: bool) {
+fn iframe_shown(document: &Document) -> bool {
+    with_styled(document, has_iframe).unwrap_or(false)
+}
+
+fn has_iframe(children: &[StyledNode<'_>]) -> bool {
+    children.iter().any(|child| match child {
+        StyledNode::Text(_) => false,
+        StyledNode::Element(element) => {
+            element.style().display() != Display::None
+                && (element.element().name() == "iframe" || has_iframe(element.children()))
+        }
+    })
+}
+
+fn walk(
+    children: &[StyledNode<'_>],
+    out: &mut Vec<u8>,
+    hide_iframe: bool,
+    covered: &mut bool,
+    skip_text: bool,
+) {
     for child in children {
         match child {
-            StyledNode::Text(text) => out.extend_from_slice(text.data().as_bytes()),
+            StyledNode::Text(text) => {
+                if !skip_text {
+                    out.extend_from_slice(text.data().as_bytes());
+                }
+            }
             StyledNode::Element(element) => {
                 if element.style().display() == Display::None {
                     continue;
                 }
-                if hide_iframe && element.element().name() == "iframe" {
+                if hide_iframe && !*covered && element.element().name() == "iframe" {
+                    *covered = true;
                     continue;
                 }
-                walk(element.children(), out, hide_iframe);
+                let skip = matches!(element.style().display(), Display::Flex | Display::Grid);
+                walk(element.children(), out, hide_iframe, covered, skip);
             }
         }
     }

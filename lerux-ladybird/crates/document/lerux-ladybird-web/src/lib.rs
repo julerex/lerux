@@ -21,7 +21,7 @@ pub use css::{
     Combinator, CompoundSelector, Declaration, ParseError, Property, Selector, SimpleSelector,
     StyleRule, StyleSheet, Value,
 };
-pub use find::{visible_text, visible_text_with, FindBar};
+pub use find::{painted_text, visible_text, visible_text_with, FindBar};
 pub use layout::{AnonymousBox, BlockBox, LayoutBox, LayoutTree, LineBox};
 pub use page::{Fetch, Page, Raster, Session, TAB_CAP};
 pub use painting::{Hit, Paintable, PaintableBox, PaintableText, PaintableTree, StackingContext};

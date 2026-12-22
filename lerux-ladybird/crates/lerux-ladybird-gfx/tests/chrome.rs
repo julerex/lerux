@@ -1,7 +1,7 @@
 use lerux_ladybird_gfx::{
-    bar_closed, paint_chrome, popup_closed, Bitmap, Color, TabPaint, ADDRESS_ROWS, BAR_PX,
-    FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT, STRIP, TAB_STRIP_PX,
-    TOOLBAR, TOOLBAR_PX,
+    bar_closed, control_page_zeroed, paint_chrome, popup_closed, Bitmap, Color, TabPaint,
+    ADDRESS_ROWS, BAR_PX, FRAME_BYTES, FRAME_HEIGHT, FRAME_WIDTH, SCANOUT_BYTES, SCANOUT_HEIGHT,
+    STRIP, TAB_STRIP_PX, TOOLBAR, TOOLBAR_PX,
 };
 
 #[test]
@@ -145,4 +145,13 @@ fn hiding_the_bar_clears_the_rows_under_the_page() {
         view.pixel(0, i32::try_from(ADDRESS_ROWS + FRAME_HEIGHT).unwrap_or(0)),
         Some(Color::WHITE)
     );
+}
+
+#[test]
+fn find_counts_clamp_instead_of_wrapping() {
+    let mut page = control_page_zeroed();
+    page.set_find(true, 256, 300);
+    assert_eq!(page.find & 1, 1);
+    assert_eq!((page.find >> 8) & 0xff, 255);
+    assert_eq!((page.find >> 16) & 0xff, 255);
 }

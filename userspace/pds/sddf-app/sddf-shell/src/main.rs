@@ -334,7 +334,10 @@ use lerux_swift::{
     write_link_name, write_survey, SURVEY_REPORT_MAX,
 };
 #[cfg(feature = "board-pc_z97_d3h_i217")]
-use lerux_xh::{parse, write_request, XhPage, REQUEST_XH_CHANNEL, SHELL_XH_CHANNEL, XH_PAGE_VADDR};
+use lerux_xh::{
+    parse, parse_ping, write_request, DeskErr, XhPage, REQUEST_XH_CHANNEL, SHELL_XH_CHANNEL,
+    XH_PAGE_VADDR,
+};
 
 const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 #[cfg(not(feature = "console-out"))]
@@ -634,16 +637,16 @@ fn post_note(mut post: impl FnMut(&mut ShellKey) -> bool) {
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn cmd_xh_desk(rest: &[u8]) {
     let Ok(call) = parse(rest) else {
-        say(b"xh err\n");
+        say(DeskErr::Parse.xh_line());
         return;
     };
     let mut request = [0u8; lerux_xh::REQUEST_MAX];
     let Ok(nreq) = write_request(&call, &mut request) else {
-        say(b"xh err\n");
+        say(DeskErr::Request.xh_line());
         return;
     };
     if !xh_page().publish(&call, &request[..nreq]) {
-        say(b"xh err\n");
+        say(DeskErr::Page.xh_line());
         return;
     }
     XH.notify();
@@ -661,7 +664,29 @@ fn cmd_xh_desk(rest: &[u8]) {
         }
     };
     if !printed {
-        say(b"xh err\n");
+        say(xh_page().err().xh_line());
+    }
+    xh_page().release();
+}
+
+/// `ping` one address or one name. `request_server` owns the network client.
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn cmd_ping_desk(rest: &[u8]) {
+    let Ok(dest) = parse_ping(rest) else {
+        say(DeskErr::Args.ping_line());
+        return;
+    };
+    let name = trim(rest);
+    if !xh_page().publish_ping(dest, name) {
+        say(DeskErr::Page.ping_line());
+        return;
+    }
+    XH.notify();
+    microkit_cothread_wait_on_channel(XH.index());
+    if xh_page().ping_addr().is_some() {
+        say(b"ping ok\n");
+    } else {
+        say(xh_page().err().ping_line());
     }
     xh_page().release();
 }
@@ -713,13 +738,12 @@ fn dispatch_i217(line: &[u8]) {
         cmd_xh_desk(rest);
         return;
     }
-    if cmd == b"reboot" {
-        cmd_reboot_i217(rest);
+    if cmd == b"ping" {
+        cmd_ping_desk(rest);
         return;
     }
-    #[cfg(feature = "net-client")]
-    if cmd == b"ping" && rest.is_empty() {
-        say_ping(net::ping_gateway());
+    if cmd == b"reboot" {
+        cmd_reboot_i217(rest);
         return;
     }
     if cmd == b"ip" {

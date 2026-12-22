@@ -26,6 +26,7 @@ smoltcp = { workspace = true, features = [
     "socket-dhcpv4",
     "socket-tcp",
     "socket-dns",
+    "socket-icmp",
 ] }
 
 [build-dependencies]

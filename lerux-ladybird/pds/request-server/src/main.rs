@@ -35,7 +35,7 @@ use lerux_ladybird_http::{
 };
 use lerux_sddf::{net_client_config_t, net_config_check_magic, net_image, SDDF_NET_MAGIC};
 #[cfg(feature = "board-pc_z97_d3h_i217")]
-use lerux_xh::{XhPage, REQUEST_XH_CHANNEL, XH_PAGE_VADDR};
+use lerux_xh::{DeskErr, XhPage, REQUEST_XH_CHANNEL, XH_PAGE_VADDR};
 
 const CONFIG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/config.bin"));
 // 0x4000 reaches the cothread control block once a request buffer stays live
@@ -134,7 +134,11 @@ extern "C" fn worker() {
 fn serve_desk() {
     loop {
         if xh_page().is_ask() {
-            serve_xh();
+            if xh_page().is_ping() {
+                serve_ping();
+            } else {
+                serve_xh();
+            }
             continue;
         }
         if request_is_ask() {
@@ -155,7 +159,7 @@ fn request_is_ask() -> bool {
 #[cfg(feature = "board-pc_z97_d3h_i217")]
 fn serve_xh() {
     let Some(ask) = xh_page().copy_ask() else {
-        xh_page().fail();
+        xh_page().fail_with(DeskErr::Page);
         Channel::new(usize::from(REQUEST_XH_CHANNEL)).notify();
         return;
     };
@@ -164,7 +168,21 @@ fn serve_xh() {
         Ok(n) => {
             let _ = xh_page().complete(&body[..n]);
         }
-        Err(()) => xh_page().fail(),
+        Err(err) => xh_page().fail_with(err),
+    }
+    Channel::new(usize::from(REQUEST_XH_CHANNEL)).notify();
+}
+
+#[cfg(feature = "board-pc_z97_d3h_i217")]
+fn serve_ping() {
+    let Some(ask) = xh_page().copy_ping() else {
+        xh_page().fail_with(DeskErr::Page);
+        Channel::new(usize::from(REQUEST_XH_CHANNEL)).notify();
+        return;
+    };
+    match net::ping_desk(&ask) {
+        Ok(addr) => xh_page().complete_ping(addr),
+        Err(err) => xh_page().fail_with(err),
     }
     Channel::new(usize::from(REQUEST_XH_CHANNEL)).notify();
 }
